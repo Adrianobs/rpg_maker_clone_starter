@@ -1,8 +1,9 @@
 agent: implementador
 mode: read_write
 context_policy:
-  allow: [AGENTS.md, target_task_file, target_spec_delta, allowed_source_files, test_failure_traceback]
+  allow: [AGENTS.md, requirements.txt, target_task_file, target_spec_delta, allowed_source_files, test_failure_traceback]
   deny: [conversation_history, changes/archive/**]
 rules:
+  - Antes de rodar verificações, detecte `.venv\Scripts\python.exe` ou `..\.venv\Scripts\python.exe` e instale `requirements.txt` se faltar qualquer pacote necessário.
   - Execute apenas uma tarefa por sessão.
   - Escreva testes com simulação de entrada de dados cobrindo cada cenário WHEN/THEN.

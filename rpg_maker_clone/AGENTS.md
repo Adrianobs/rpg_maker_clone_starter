@@ -2,11 +2,17 @@
 
 Ambiente alvo: Windows 11, Python 3.12, PySide6, pygame-ce, pytest, pytest-qt, ruff e mypy.
 
+## Preparação automática do ambiente
+Antes de executar testes, linter ou checagem de arquitetura:
+1. Localize o executável Python do ambiente virtual verificando `.venv\Scripts\python.exe` e `..\.venv\Scripts\python.exe`. Se nenhum existir, crie `.venv` com `python -m venv .venv` e use `.venv\Scripts\python.exe`.
+2. Verifique se `pytest`, `ruff` e `jsonschema` podem ser importados pelo Python do `.venv`. Se qualquer um faltar, execute imediatamente `<PYTHON_VENV> -m pip install -r requirements.txt`.
+3. Use sempre `<PYTHON_VENV> -m pytest` e `<PYTHON_VENV> -m ruff` em vez de chamar `pytest` ou `ruff` direto no PATH global.
+
 ## Comandos obrigatórios
-- Verificar arquitetura: `python scripts/check_architecture.py`
-- Linter e formatação: `ruff check .`
-- Testes completos: `pytest`
-- Testes sem janela gráfica: `set SDL_VIDEODRIVER=dummy && pytest tests/unit tests/integration`
+- Verificar arquitetura: `<PYTHON_VENV> scripts/check_architecture.py`
+- Linter e formatação: `<PYTHON_VENV> -m ruff check .`
+- Testes completos: `<PYTHON_VENV> -m pytest`
+- Testes sem janela gráfica: `set SDL_VIDEODRIVER=dummy && <PYTHON_VENV> -m pytest tests/unit tests/integration`
 
 ## Regras fixas
 1. Use `pathlib.Path` em toda manipulação de arquivos e sempre passe `encoding="utf-8"` ao ler ou salvar JSON.
@@ -18,4 +24,4 @@ Ambiente alvo: Windows 11, Python 3.12, PySide6, pygame-ce, pytest, pytest-qt, r
 7. Limite de autocorreção: se um teste falhar 3 vezes seguidas, pare e peça intervenção humana.
 
 ## Definição de Pronto
-Uma tarefa só termina quando o código, os testes com entrada de dados simulada, o script `check_architecture.py`, o `ruff check .` e a atualização da spec viva passarem sem erros.
+Uma tarefa só termina quando o ambiente virtual estiver com `requirements.txt` instalado, o código e os testes com entrada de dados simulada forem criados, e `check_architecture.py`, `ruff check .` e `pytest` passarem sem erros.

@@ -1,0 +1,35 @@
+# Spec Delta 002
+
+## ADDED Requirements
+
+### Requirement: Loop principal com passo fixo
+O sistema MUST executar o loop principal em `pygame-ce` usando passo fixo (`fixed timestep`) e cálculo de `delta time`, separando atualização de estado da renderização.
+
+#### Scenario: Avanço determinístico com passo fixo
+- **WHEN** o loop recebe um `delta time` acumulado correspondente a múltiplos passos fixos
+- **THEN** o método de atualização é chamado com o valor constante do passo fixo até consumir o tempo acumulado
+
+### Requirement: Movimento em 8 direções normalizado
+O sistema MUST movimentar o jogador em 8 direções usando coordenadas em ponto flutuante e normalizando o vetor diagonal para que a velocidade diagonal seja igual à velocidade ortogonal.
+
+#### Scenario: Comparação entre movimento ortogonal e diagonal
+- **WHEN** o jogador segura apenas a tecla direita por um tempo fixo e, em outro teste idêntico, segura direita e baixo simultaneamente pelo mesmo tempo
+- **THEN** a distância euclidiana percorrida no movimento diagonal coincide com a distância do movimento ortogonal (dentro de tolerância numérica de ponto flutuante)
+
+### Requirement: Colisão contínua por caixa delimitadora
+O sistema MUST detectar e bloquear movimento por caixa delimitadora (`AABB`) contra tiles sólidos e eventos bloqueantes, sem atravessar obstáculos.
+
+#### Scenario: Bloqueio por tile sólido
+- **WHEN** o jogador se move em direção a um tile sólido com velocidade suficiente para alcançá-lo
+- **THEN** a posição final do jogador para no limite da caixa delimitadora do tile, sem invadir a área sólida
+
+#### Scenario: Bloqueio por evento bloqueante
+- **WHEN** o jogador se move em direção a um evento marcado como bloqueante
+- **THEN** a posição final do jogador para no limite da caixa delimitadora do evento
+
+### Requirement: Ordenação vertical das 5 camadas
+O sistema MUST renderizar as 5 camadas do mapa respeitando os grupos `abaixo_jogador` (antes do jogador) e `acima_jogador` (depois do jogador).
+
+#### Scenario: Ordem de desenho das camadas
+- **WHEN** o renderizador desenha um quadro com mapa de 5 camadas e o jogador
+- **THEN** todas as camadas `abaixo_jogador` são desenhadas antes do jogador e todas as camadas `acima_jogador` são desenhadas depois do jogador
