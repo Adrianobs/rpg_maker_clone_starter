@@ -33,3 +33,10 @@ O sistema MUST renderizar as 5 camadas do mapa respeitando os grupos `abaixo_jog
 #### Scenario: Ordem de desenho das camadas
 - **WHEN** o renderizador desenha um quadro com mapa de 5 camadas e o jogador
 - **THEN** todas as camadas `abaixo_jogador` são desenhadas antes do jogador e todas as camadas `acima_jogador` são desenhadas depois do jogador
+
+### Requirement: Interpretador sequencial de eventos e condicionais no runtime
+O sistema MUST avaliar condições das páginas e executar sequencialmente a lista de comandos JSON do evento no `runtime/` (`pygame-ce`).
+
+#### Scenario: Execução condicional baseada em variável
+- **WHEN** o interpretador executa um evento cuja condição de página depende de uma variável tipada
+- **THEN** apenas a página com condição satisfeita executa seus comandos sequencialmente e atualiza o estado esperado

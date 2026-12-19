@@ -1,0 +1,172 @@
+"""Janela principal do editor em PySide6 otimizada para monitores wide e ultrawide."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import (
+    QLabel,
+    QListWidget,
+    QMainWindow,
+    QScrollArea,
+    QSplitter,
+    QToolBar,
+    QVBoxLayout,
+    QWidget,
+)
+
+from core.variables import VariableStore
+from editor.event_inspector import EventInspector
+from editor.layer_panel import LayerPanel
+from editor.map_canvas import MapCanvas
+from editor.variables_dialog import VariablesDialog
+
+TOOL_LABELS: tuple[tuple[str, str], ...] = (
+    ("pencil", "Lápis"),
+    ("eraser", "Borracha"),
+    ("bucket", "Balde"),
+    ("rectangle", "Retângulo"),
+    ("circle", "Círculo"),
+    ("triangle", "Triângulo"),
+    ("polygon", "Polígono"),
+)
+
+
+class EditorMainWindow(QMainWindow):
+    """Janela principal com divisores redimensionáveis para paleta, canvas, camadas e inspetor."""
+
+    def __init__(
+        self,
+        map_data: dict[str, Any] | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("RPG Maker Clone - Editor")
+        self.resize(1600, 900)
+
+        self.variable_store = VariableStore()
+        self.layer_panel = LayerPanel()
+        self.canvas = MapCanvas(
+            map_data=map_data,
+            is_layer_locked=self.layer_panel.is_layer_locked,
+            is_layer_visible=lambda idx: self.layer_panel.get_layer(idx).visible,
+            get_layer_opacity=lambda idx: self.layer_panel.get_layer(idx).opacity,
+        )
+
+        self.layer_panel.layer_selected.connect(self.canvas.set_active_layer)
+        self.layer_panel.visibility_changed.connect(lambda _idx, _v: self.canvas.update())
+        self.layer_panel.opacity_changed.connect(lambda _idx, _o: self.canvas.update())
+        self.layer_panel.lock_changed.connect(lambda _idx, _l: self.canvas.update())
+
+        # Paleta de tileset (painel esquerdo)
+        self.palette_panel = QWidget()
+        palette_layout = QVBoxLayout(self.palette_panel)
+        palette_layout.setContentsMargins(6, 6, 6, 6)
+        palette_layout.addWidget(QLabel("Paleta de Tileset"))
+        self.tileset_list = QListWidget()
+        for tile_id in range(1, 13):
+            self.tileset_list.addItem(f"Tile {tile_id}")
+        self.tileset_list.setCurrentRow(0)
+        self.tileset_list.currentRowChanged.connect(
+            lambda row: self.canvas.set_active_tile_id(max(1, row + 1))
+        )
+        palette_layout.addWidget(self.tileset_list)
+        self.palette_panel.setMinimumWidth(180)
+
+        # Canvas central dentro de área rolável
+        self.canvas_scroll = QScrollArea()
+        self.canvas_scroll.setWidgetResizable(True)
+        self.canvas_scroll.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.canvas_scroll.setWidget(self.canvas)
+        self.canvas_scroll.setMinimumWidth(360)
+
+        # Inspetor de propriedades e eventos (painel direito inferior)
+        self.inspector_panel = QWidget()
+        inspector_layout = QVBoxLayout(self.inspector_panel)
+        inspector_layout.setContentsMargins(6, 6, 6, 6)
+        inspector_layout.addWidget(QLabel("Inspetor de Propriedades"))
+        self.inspector_status = QLabel("Ferramenta: pencil | Camada: 0")
+        inspector_layout.addWidget(self.inspector_status)
+        self.event_inspector = EventInspector()
+        self.event_inspector.event_changed.connect(self.canvas.update_event)
+        inspector_layout.addWidget(self.event_inspector)
+        inspector_layout.addStretch()
+
+        self.canvas.tool_changed.connect(self._update_inspector)
+        self.canvas.event_mode_changed.connect(self._update_inspector)
+        self.canvas.event_selected.connect(self.event_inspector.load_event)
+        self.layer_panel.layer_selected.connect(self._update_inspector)
+
+        # Divisores redimensionáveis para monitores wide e ultrawide
+        self.right_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.right_splitter.addWidget(self.layer_panel)
+        self.right_splitter.addWidget(self.inspector_panel)
+        self.right_splitter.setChildrenCollapsible(False)
+        self.right_splitter.setSizes([450, 450])
+
+        self.main_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.main_splitter.addWidget(self.palette_panel)
+        self.main_splitter.addWidget(self.canvas_scroll)
+        self.main_splitter.addWidget(self.right_splitter)
+        self.main_splitter.setChildrenCollapsible(False)
+        self.main_splitter.setSizes([240, 1060, 300])
+        self.setCentralWidget(self.main_splitter)
+
+        self._build_toolbar()
+
+    def _build_toolbar(self) -> None:
+        toolbar = QToolBar("Ferramentas", self)
+        self.addToolBar(toolbar)
+
+        self.tool_actions: dict[str, QAction] = {}
+        for tool_id, label in TOOL_LABELS:
+            action = QAction(label, self)
+            action.setCheckable(True)
+            action.setChecked(tool_id == self.canvas.tool)
+            action.triggered.connect(lambda _checked=False, tid=tool_id: self.select_tool(tid))
+            toolbar.addAction(action)
+            self.tool_actions[tool_id] = action
+
+        toolbar.addSeparator()
+
+        self.undo_action = QAction("Desfazer", self)
+        self.undo_action.triggered.connect(self.canvas.undo)
+        toolbar.addAction(self.undo_action)
+
+        self.redo_action = QAction("Refazer", self)
+        self.redo_action.triggered.connect(self.canvas.redo)
+        toolbar.addAction(self.redo_action)
+
+        toolbar.addSeparator()
+
+        self.event_mode_action = QAction("Modo Eventos", self)
+        self.event_mode_action.setCheckable(True)
+        self.event_mode_action.setChecked(self.canvas.event_mode)
+        self.event_mode_action.toggled.connect(self.canvas.set_event_mode)
+        toolbar.addAction(self.event_mode_action)
+
+        self.variables_action = QAction("Variáveis", self)
+        self.variables_action.triggered.connect(self.open_variables_dialog)
+        toolbar.addAction(self.variables_action)
+
+    def open_variables_dialog(self) -> VariablesDialog:
+        """Abre o diálogo global de gerenciamento de variáveis tipadas."""
+        dialog = VariablesDialog(store=self.variable_store, parent=self)
+        dialog.exec()
+        return dialog
+
+    def select_tool(self, tool_id: str) -> None:
+        """Ativa uma ferramenta de desenho e sincroniza os botões da barra."""
+        self.canvas.set_event_mode(False)
+        self.event_mode_action.setChecked(False)
+        self.canvas.set_tool(tool_id)
+        for tid, action in self.tool_actions.items():
+            action.setChecked(tid == tool_id)
+
+    def _update_inspector(self, *_args: Any) -> None:
+        mode = "eventos" if self.canvas.event_mode else self.canvas.tool
+        self.inspector_status.setText(
+            f"Ferramenta: {mode} | Camada: {self.canvas.active_layer}"
+        )
