@@ -1,0 +1,8 @@
+agent: implementador
+mode: read_write
+context_policy:
+  allow: [AGENTS.md, target_task_file, target_spec_delta, allowed_source_files, test_failure_traceback]
+  deny: [conversation_history, changes/archive/**]
+rules:
+  - Execute apenas uma tarefa por sessão.
+  - Escreva testes com simulação de entrada de dados cobrindo cada cenário WHEN/THEN.

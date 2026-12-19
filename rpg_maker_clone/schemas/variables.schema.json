@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Variaveis",
+  "type": "object",
+  "additionalProperties": {
+    "type": "object",
+    "required": [
+      "tipo",
+      "valor"
+    ],
+    "properties": {
+      "tipo": {
+        "type": "string",
+        "enum": [
+          "int",
+          "float",
+          "str",
+          "bool",
+          "list"
+        ]
+      },
+      "valor": {}
+    }
+  }
+}

@@ -1,0 +1,12 @@
+agent: auditor
+mode: read_only
+context_policy:
+  allow: [git_diff_head, target_spec_delta, docs/ARCHITECTURE.md]
+  deny: [conversation_history, changes/archive/**]
+output_schema:
+  status: "APROVADO | REPROVADO"
+  findings:
+    - file: "caminho/arquivo.py"
+      line: 1
+      category: "CONTRATO | ARQUITETURA | ESCOPO | TESTE"
+      required_fix: "Correção direta necessária"

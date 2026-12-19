@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Mapa",
+  "type": "object",
+  "required": [
+    "id",
+    "nome",
+    "largura",
+    "altura",
+    "tamanho_tile",
+    "tileset_id",
+    "camadas",
+    "eventos"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "nome": {
+      "type": "string",
+      "minLength": 1
+    },
+    "largura": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "altura": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "tamanho_tile": {
+      "type": "integer",
+      "enum": [
+        16,
+        32,
+        48,
+        64
+      ]
+    },
+    "tileset_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "camadas": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": [
+          "indice",
+          "nome",
+          "posicao_vertical",
+          "visivel",
+          "opacidade",
+          "travada",
+          "dados"
+        ],
+        "properties": {
+          "indice": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4
+          },
+          "nome": {
+            "type": "string"
+          },
+          "posicao_vertical": {
+            "type": "string",
+            "enum": [
+              "abaixo_jogador",
+              "acima_jogador"
+            ]
+          },
+          "visivel": {
+            "type": "boolean"
+          },
+          "opacidade": {
+            "type": "number",
+            "minimum": 0.0,
+            "maximum": 1.0
+          },
+          "travada": {
+            "type": "boolean"
+          },
+          "dados": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": -1
+              }
+            }
+          }
+        }
+      }
+    },
+    "eventos": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  }
+}
