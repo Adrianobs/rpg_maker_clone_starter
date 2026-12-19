@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from core.variables import VariableStore
+from runtime.watchdogs import EventLoopWatchdog, VariableIntegrityWatchdog
 
 
 @dataclass
@@ -73,8 +74,13 @@ class EventInterpreter:
         self,
         event_data: dict[str, Any],
         variables: VariableStore,
+        loop_watchdog: EventLoopWatchdog | None = None,
+        integrity_watchdog: VariableIntegrityWatchdog | None = None,
     ) -> EventExecutionResult:
         """Avalia as páginas e executa apenas a página com condição satisfeita."""
+        if integrity_watchdog is not None:
+            integrity_watchdog.check(variables)
+
         result = EventExecutionResult()
         selected = select_active_page(event_data, variables)
         if selected is None:
@@ -83,7 +89,13 @@ class EventInterpreter:
         page_index, page = selected
         result.executed_page_index = page_index
 
+        if loop_watchdog is not None:
+            loop_watchdog.reset()
+
         for command in page.get("commands", []):
+            if loop_watchdog is not None:
+                loop_watchdog.tick()
+
             cmd_type = command.get("type")
             if cmd_type == "set_variable":
                 variables.set(command["variable"], command["value"])
@@ -104,6 +116,9 @@ class EventInterpreter:
                 result.waited_seconds += float(command.get("seconds", 0.0))
             else:
                 raise ValueError(f"Tipo de comando não suportado: {cmd_type!r}.")
+
+            if integrity_watchdog is not None:
+                integrity_watchdog.check(variables)
 
             result.executed_commands += 1
 

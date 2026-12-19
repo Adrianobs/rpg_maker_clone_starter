@@ -25,15 +25,25 @@ from runtime.renderer import (
     RenderLayer,
     partition_layers,
 )
+from runtime.watchdogs import (
+    EventLoopWatchdog,
+    RenderFrameWatchdog,
+    VariableIntegrityWatchdog,
+    WatchdogViolation,
+)
 
 __all__ = [
     "AABB",
     "EventExecutionResult",
     "EventInterpreter",
+    "EventLoopWatchdog",
     "FixedTimestepLoop",
     "LayeredRenderer",
     "MovementState",
+    "RenderFrameWatchdog",
     "RenderLayer",
+    "VariableIntegrityWatchdog",
+    "WatchdogViolation",
     "apply_movement",
     "combine_obstacles",
     "direction_from_keys",

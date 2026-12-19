@@ -43,3 +43,10 @@ O sistema MUST fornecer interface para criar, nomear, tipar e filtrar variáveis
 #### Scenario: Criação e filtragem de variáveis por tipo
 - **WHEN** o usuário cria uma variável tipada no gerenciador e aplica um filtro por tipo
 - **THEN** apenas as variáveis compatíveis com o filtro são exibidas
+
+### Requirement: Modo de teste rápido em subprocesso isolado
+O sistema MUST permitir acionar o teste rápido no `editor/`, salvando o mapa e as variáveis atuais em JSON UTF-8 e iniciando `runtime/` em subprocesso isolado.
+
+#### Scenario: Disparo do teste rápido a partir do editor
+- **WHEN** o usuário aciona a ação **Teste Rápido** na barra de ferramentas
+- **THEN** o mapa e as variáveis atuais são salvos em JSON UTF-8 e o runtime é iniciado em subprocesso isolado apontando para os arquivos salvos

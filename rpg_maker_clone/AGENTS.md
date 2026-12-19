@@ -9,6 +9,7 @@ Antes de executar testes, linter ou checagem de arquitetura:
 3. Use sempre `<PYTHON_VENV> -m pytest` e `<PYTHON_VENV> -m ruff` em vez de chamar `pytest` ou `ruff` direto no PATH global.
 
 ## Comandos obrigatórios
+- Validação completa (use sempre ao final de cada tarefa): `<PYTHON_VENV> scripts/verify_all.py`
 - Verificar arquitetura: `<PYTHON_VENV> scripts/check_architecture.py`
 - Linter e formatação: `<PYTHON_VENV> -m ruff check .`
 - Testes completos: `<PYTHON_VENV> -m pytest`

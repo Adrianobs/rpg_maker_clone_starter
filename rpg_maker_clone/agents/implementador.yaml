@@ -7,3 +7,6 @@ rules:
   - Antes de rodar verificações, detecte `.venv\Scripts\python.exe` ou `..\.venv\Scripts\python.exe` e instale `requirements.txt` se faltar qualquer pacote necessário.
   - Execute apenas uma tarefa por sessão.
   - Escreva testes com simulação de entrada de dados cobrindo cada cenário WHEN/THEN.
+  - Ao finalizar cada tarefa, rode `<PYTHON_VENV> scripts/verify_all.py`.
+  - Se retornar erro, leia o traceback, corrija e rode novamente (máximo 3 tentativas seguidas) sem pedir intervenção humana intermediária.
+  - Quando solicitado a executar uma mudança inteira, avance automaticamente para a próxima tarefa de `tasks.md` assim que `verify_all.py` retornar `VERIFY_ALL: OK`.

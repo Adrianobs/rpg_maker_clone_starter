@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Qt
@@ -150,6 +155,45 @@ class EditorMainWindow(QMainWindow):
         self.variables_action = QAction("Variáveis", self)
         self.variables_action.triggered.connect(self.open_variables_dialog)
         toolbar.addAction(self.variables_action)
+
+        toolbar.addSeparator()
+
+        self.quick_test_action = QAction("Teste Rápido", self)
+        self.quick_test_action.triggered.connect(lambda _checked=False: self.launch_quick_test())
+        toolbar.addAction(self.quick_test_action)
+
+    def launch_quick_test(
+        self,
+        output_dir: Path | None = None,
+    ) -> tuple[subprocess.Popen[bytes], Path, Path]:
+        """Salva o mapa e as variáveis atuais em JSON UTF-8 e inicia o runtime isolado."""
+        target_dir = Path(output_dir) if output_dir is not None else Path(tempfile.mkdtemp(prefix="rpg_quick_test_"))
+        target_dir.mkdir(parents=True, exist_ok=True)
+
+        map_path = target_dir / "map.json"
+        variables_path = target_dir / "variables.json"
+
+        map_path.write_text(
+            json.dumps(self.canvas.map_data, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        variables_path.write_text(
+            json.dumps(self.variable_store.to_dict(), ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "runtime",
+                "--map",
+                str(map_path),
+                "--variables",
+                str(variables_path),
+            ]
+        )
+        return process, map_path, variables_path
 
     def open_variables_dialog(self) -> VariablesDialog:
         """Abre o diálogo global de gerenciamento de variáveis tipadas."""

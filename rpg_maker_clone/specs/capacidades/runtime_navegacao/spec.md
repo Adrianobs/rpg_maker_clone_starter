@@ -40,3 +40,18 @@ O sistema MUST avaliar condições das páginas e executar sequencialmente a lis
 #### Scenario: Execução condicional baseada em variável
 - **WHEN** o interpretador executa um evento cuja condição de página depende de uma variável tipada
 - **THEN** apenas a página com condição satisfeita executa seus comandos sequencialmente e atualiza o estado esperado
+
+### Requirement: Watchdogs de segurança no runtime
+O sistema MUST monitorar loops infinitos em eventos, travamentos de renderização e corrupção de estado das variáveis em `runtime/`, levantando `WatchdogViolation` quando um limite for violado.
+
+#### Scenario: Detecção de loop infinito em evento
+- **WHEN** a execução de um evento ultrapassa o limite máximo de passos configurado no watchdog
+- **THEN** o watchdog interrompe a execução e levanta `WatchdogViolation`
+
+#### Scenario: Detecção de travamento de renderização
+- **WHEN** o tempo decorrido desde o último quadro excede `max_frame_stall_seconds`
+- **THEN** o watchdog de renderização detecta o travamento e levanta `WatchdogViolation`
+
+#### Scenario: Detecção de corrupção de estado das variáveis
+- **WHEN** o estado das variáveis tipadas contém um valor incompatível com o tipo declarado ou fora do schema
+- **THEN** o watchdog de integridade levanta `WatchdogViolation`
