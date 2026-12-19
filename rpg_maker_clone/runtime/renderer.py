@@ -1,0 +1,92 @@
+"""Renderizador com ordenação vertical das 5 camadas em relação ao jogador."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
+
+import pygame
+
+LayerGroup = Literal["abaixo_jogador", "acima_jogador"]
+DrawLayerCallback = Callable[[pygame.Surface, Any], None]
+DrawPlayerCallback = Callable[[pygame.Surface], None]
+
+
+@dataclass(frozen=True)
+class RenderLayer:
+    """Representa uma camada renderizável do mapa."""
+
+    name: str
+    order: int
+    group: LayerGroup
+    visible: bool = True
+    opacity: float = 1.0
+    surface: pygame.Surface | None = None
+
+
+def partition_layers(
+    layers: Sequence[RenderLayer],
+) -> tuple[list[RenderLayer], list[RenderLayer]]:
+    """Separa e ordena as camadas em ``abaixo_jogador`` e ``acima_jogador``."""
+    ordered = sorted(layers, key=lambda layer: layer.order)
+    below = [layer for layer in ordered if layer.group == "abaixo_jogador"]
+    above = [layer for layer in ordered if layer.group == "acima_jogador"]
+    return (below, above)
+
+
+class LayeredRenderer:
+    """Desenha camadas ``abaixo_jogador``, o jogador e camadas ``acima_jogador``."""
+
+    def render_frame(
+        self,
+        surface: pygame.Surface,
+        layers: Sequence[RenderLayer],
+        draw_player: DrawPlayerCallback,
+        draw_layer: DrawLayerCallback | None = None,
+    ) -> list[str]:
+        """Renderiza um quadro completo respeitando ordem, visibilidade e opacidade.
+
+        Retorna a sequência de nomes desenhados (incluindo ``"jogador"``) na ordem
+        exata em que foram renderizados.
+        """
+        below, above = partition_layers(layers)
+        draw_order: list[str] = []
+
+        for layer in below:
+            if self._draw_single_layer(surface, layer, draw_layer):
+                draw_order.append(layer.name)
+
+        draw_player(surface)
+        draw_order.append("jogador")
+
+        for layer in above:
+            if self._draw_single_layer(surface, layer, draw_layer):
+                draw_order.append(layer.name)
+
+        return draw_order
+
+    @staticmethod
+    def _draw_single_layer(
+        target: pygame.Surface,
+        layer: RenderLayer,
+        draw_layer: DrawLayerCallback | None,
+    ) -> bool:
+        """Renderiza uma camada se estiver visível e com opacidade > 0."""
+        clamped_opacity = max(0.0, min(1.0, layer.opacity))
+        if not layer.visible or clamped_opacity == 0.0:
+            return False
+
+        if draw_layer is not None:
+            draw_layer(target, layer)
+            return True
+
+        if layer.surface is not None:
+            layer_surface = layer.surface
+            if clamped_opacity < 1.0:
+                layer_surface = layer_surface.copy()
+                layer_surface.set_alpha(round(clamped_opacity * 255))
+            target.blit(layer_surface, (0, 0))
+            return True
+
+        return False
