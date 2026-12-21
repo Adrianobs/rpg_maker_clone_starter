@@ -1,0 +1,17 @@
+# Ambiente virtual Python
+.venv/
+venv/
+env/
+
+# Cache Python e testes
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Logs e arquivos temporários
+*.log
+.DS_Store
+Thumbs.db

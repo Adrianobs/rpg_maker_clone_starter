@@ -1,10 +1,18 @@
 agent: auditor
 mode: read_only
 context_policy:
-  allow: [git_diff_head, target_spec_delta, docs/ARCHITECTURE.md]
-  deny: [conversation_history, changes/archive/**]
+  allow: [AGENTS.md, docs/ARCHITECTURE.md, schemas/**, target_spec_delta, git_diff_head, verify_all_output]
+  deny: [conversation_history, changes/archive/**, pastas ignoradas em AGENTS.md]
+checks:
+  - Conformidade com specs/capacidades/ e schemas/.
+  - Respeito às fronteiras entre core/, runtime/ e editor/.
+  - Execução limpa de `<PYTHON_VENV> scripts/verify_all.py`.
 output_schema:
   status: "APROVADO | REPROVADO"
+  checks:
+    - name: "CONTRATO | ARQUITETURA | ESCOPO | TESTE"
+      result: "OK | FALHA"
+      evidence: "arquivo:linha ou saída resumida"
   findings:
     - file: "caminho/arquivo.py"
       line: 1

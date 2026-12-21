@@ -1,6 +1,6 @@
 # Regras Globais do Projeto
 
-Ambiente alvo: Windows 11, Python 3.12, PySide6, pygame-ce, pytest, pytest-qt, ruff e mypy.
+Ambiente alvo: Windows 11, Python 3.12, PySide6, pygame-ce, pytest, pytest-qt e ruff.
 
 ## Preparação automática do ambiente
 Antes de executar testes, linter ou checagem de arquitetura:

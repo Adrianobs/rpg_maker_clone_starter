@@ -1,0 +1,10 @@
+# Pastas pesadas, geradas ou históricas (espelha AGENTS.md)
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+**/.pytest_cache/
+changes/archive/
+assets/raw/
+*.py[cod]

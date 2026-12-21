@@ -1,6 +1,10 @@
 agent: planejador
 mode: read_only
 context_policy:
-  allow: [AGENTS.md, docs/ARCHITECTURE.md, schemas/**, specs/**]
-  deny: [core/**, runtime/**, editor/**, changes/archive/**]
+  allow: [AGENTS.md, docs/ARCHITECTURE.md, schemas/**, specs/capacidades/**, changes/_template/**]
+  deny: [core/**, runtime/**, editor/**, changes/archive/**, pastas ignoradas em AGENTS.md]
 output_files: [proposal.md, design.md, tasks.md, spec_delta.md]
+rules:
+  - Respeite estritamente as pastas ignoradas em AGENTS.md.
+  - Escreva critérios de aceite curtos no formato WHEN/THEN.
+  - Liste no design.md os arquivos exatos de core/, runtime/, editor/ e tests/ a tocar.
