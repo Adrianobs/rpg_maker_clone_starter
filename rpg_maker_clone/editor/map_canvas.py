@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QWidget
 
 from core.drawing_tools import (
     EMPTY_TILE,
+    CellChange,
     Point,
     UndoRedoStack,
     apply_bucket,
@@ -22,7 +23,9 @@ from core.drawing_tools import (
     apply_rectangle,
     apply_triangle,
 )
+from core.tileset import resolve_tileset_path
 from editor.event_inspector import default_event
+from editor.tileset_palette import QtTilesetCache
 
 VALID_TOOLS = (
     "pencil",
@@ -87,10 +90,15 @@ class MapCanvas(QWidget):
         self._is_layer_locked = is_layer_locked
         self._is_layer_visible = is_layer_visible
         self._get_layer_opacity = get_layer_opacity
+        self.tileset_cache = QtTilesetCache(tile_size=self.tile_size)
+        self.tileset_cache.load(resolve_tileset_path(self.map_data.get("tileset_id")), tile_size=self.tile_size)
 
         self._drag_start: Point | None = None
         self._hover_cell: Point | None = None
         self._preview_points: list[Point] = []
+        self._is_painting_pencil = False
+        self._pencil_stroke_changes: list[CellChange] = []
+        self._pencil_stroke_seen: set[Point] = set()
 
         self.setMouseTracking(True)
         self._update_minimum_size()
@@ -105,12 +113,40 @@ class MapCanvas(QWidget):
         """Retorna cópia dos pontos atualmente em pré-visualização."""
         return list(self._preview_points)
 
+    def _clear_pencil_stroke(self) -> None:
+        """Limpa o estado transitório do traço contínuo do pincel."""
+        self._is_painting_pencil = False
+        self._pencil_stroke_changes.clear()
+        self._pencil_stroke_seen.clear()
+
+    def _update_shape_preview(self, end_cell: Point | None) -> None:
+        """Atualiza os pontos de pré-visualização para retângulo e círculo."""
+        if self._drag_start is None or end_cell is None:
+            self._preview_points.clear()
+            self.preview_changed.emit([])
+            return
+        x0, y0 = self._drag_start
+        x1, y1 = end_cell
+        if self.tool == "rectangle":
+            min_x, max_x = sorted((x0, x1))
+            min_y, max_y = sorted((y0, y1))
+            self._preview_points = [
+                (min_x, min_y),
+                (max_x, min_y),
+                (max_x, max_y),
+                (min_x, max_y),
+            ]
+        elif self.tool == "circle":
+            self._preview_points = [self._drag_start, end_cell]
+        self.preview_changed.emit(self.preview_points)
+
     def set_tool(self, tool: str) -> None:
         """Seleciona a ferramenta ativa e limpa a pré-visualização anterior."""
         if tool not in VALID_TOOLS:
             raise ValueError(f"Ferramenta inválida: {tool}")
         self.tool = tool
         self._drag_start = None
+        self._clear_pencil_stroke()
         self._preview_points.clear()
         self.preview_changed.emit([])
         self.tool_changed.emit(tool)
@@ -120,9 +156,16 @@ class MapCanvas(QWidget):
         """Define a camada ativa para edição."""
         self.active_layer = layer_index
         self._drag_start = None
+        self._clear_pencil_stroke()
         self._preview_points.clear()
         self.preview_changed.emit([])
         self.update()
+
+    def set_tileset_path(self, path: object) -> bool:
+        """Carrega o PNG de tileset usado ao renderizar as camadas do canvas."""
+        loaded = self.tileset_cache.load(path, tile_size=self.tile_size)  # type: ignore[arg-type]
+        self.update()
+        return loaded
 
     def set_active_tile_id(self, tile_id: int) -> None:
         """Define o ID do tile usado pelas ferramentas de desenho."""
@@ -132,6 +175,7 @@ class MapCanvas(QWidget):
         """Ativa ou desativa o modo de edição de eventos sobreposto às camadas."""
         self.event_mode = bool(enabled)
         self._drag_start = None
+        self._clear_pencil_stroke()
         self._preview_points.clear()
         self.preview_changed.emit([])
         self.event_mode_changed.emit(self.event_mode)
@@ -224,14 +268,19 @@ class MapCanvas(QWidget):
             return
 
         if self.tool == "pencil":
-            if apply_pencil(
+            self._is_painting_pencil = True
+            self._pencil_stroke_changes.clear()
+            self._pencil_stroke_seen = {cell}
+            changes = apply_pencil(
                 self.map_data,
                 self.active_layer,
                 gx,
                 gy,
                 self.active_tile_id,
-                history=self.history,
-            ):
+                history=None,
+            )
+            if changes:
+                self._pencil_stroke_changes.extend(changes)
                 self.map_changed.emit()
         elif self.tool == "eraser":
             if apply_eraser(
@@ -254,6 +303,8 @@ class MapCanvas(QWidget):
                 self.map_changed.emit()
         elif self.tool in ("rectangle", "circle"):
             self._drag_start = cell
+            self._hover_cell = cell
+            self._update_shape_preview(cell)
         elif self.tool == "triangle":
             self._preview_points.append(cell)
             self.preview_changed.emit(self.preview_points)
@@ -280,22 +331,57 @@ class MapCanvas(QWidget):
         self.update()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
-        """Atualiza a célula sob o cursor para pré-visualização."""
+        """Atualiza a célula sob o cursor, traço do pincel ou pré-visualização."""
         self._hover_cell = self.cell_from_pos(event.position())
+        if self._is_painting_pencil:
+            if self._layer_is_locked():
+                self._clear_pencil_stroke()
+                return
+            if self._hover_cell is not None and self._hover_cell not in self._pencil_stroke_seen:
+                self._pencil_stroke_seen.add(self._hover_cell)
+                gx, gy = self._hover_cell
+                changes = apply_pencil(
+                    self.map_data,
+                    self.active_layer,
+                    gx,
+                    gy,
+                    self.active_tile_id,
+                    history=None,
+                )
+                if changes:
+                    self._pencil_stroke_changes.extend(changes)
+                    self.map_changed.emit()
+                    self.update()
+            return
+        if self._drag_start is not None and self.tool in ("rectangle", "circle"):
+            self._update_shape_preview(self._hover_cell)
+            self.update()
+            return
         if self._preview_points or self._drag_start is not None:
             self.update()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        """Conclui ferramentas de arraste (retângulo e círculo)."""
+        """Conclui o traço do pincel ou ferramentas de arraste (retângulo e círculo)."""
         if event.button() != Qt.MouseButton.LeftButton:
             return
+        if self._is_painting_pencil:
+            if self._pencil_stroke_changes:
+                self.history.push(self._pencil_stroke_changes)
+            self._clear_pencil_stroke()
+            self.update()
+            return
         if self._drag_start is None or self._layer_is_locked():
+            if self._drag_start is not None and self._preview_points:
+                self._preview_points.clear()
+                self.preview_changed.emit([])
             self._drag_start = None
             return
 
         end_cell = self.cell_from_pos(event.position())
         start_cell = self._drag_start
         self._drag_start = None
+        self._preview_points.clear()
+        self.preview_changed.emit([])
         if end_cell is None:
             self.update()
             return
@@ -360,8 +446,12 @@ class MapCanvas(QWidget):
                 for x, tile_id in enumerate(row):
                     if tile_id == EMPTY_TILE:
                         continue
-                    color = QColor.fromHsv((tile_id * 47) % 360, 140, 210)
-                    painter.fillRect(x * ts, y * ts, ts, ts, color)
+                    tile_pm = self.tileset_cache.get_tile_pixmap(tile_id)
+                    if tile_pm is not None:
+                        painter.drawPixmap(x * ts, y * ts, tile_pm)
+                    else:
+                        color = QColor.fromHsv((tile_id * 47) % 360, 140, 210)
+                        painter.fillRect(x * ts, y * ts, ts, ts, color)
 
         painter.setOpacity(1.0)
         painter.setPen(QPen(QColor(65, 72, 82), 1))
@@ -372,15 +462,29 @@ class MapCanvas(QWidget):
 
         if self._preview_points:
             painter.setPen(QPen(QColor(255, 215, 0), 2))
-            points = [
-                QPointF(px * ts + ts / 2, py * ts + ts / 2)
-                for px, py in self._preview_points
-            ]
-            for i in range(len(points) - 1):
-                painter.drawLine(points[i], points[i + 1])
-            if self._hover_cell is not None:
-                hx, hy = self._hover_cell
-                painter.drawLine(points[-1], QPointF(hx * ts + ts / 2, hy * ts + ts / 2))
+            if self.tool == "rectangle" and self._drag_start is not None and len(self._preview_points) == 4:
+                points = [
+                    QPointF(px * ts + ts / 2, py * ts + ts / 2)
+                    for px, py in self._preview_points
+                ]
+                for i in range(4):
+                    painter.drawLine(points[i], points[(i + 1) % 4])
+            elif self.tool == "circle" and self._drag_start is not None and len(self._preview_points) == 2:
+                x0, y0 = self._preview_points[0]
+                x1, y1 = self._preview_points[1]
+                radius_px = round(math.hypot(x1 - x0, y1 - y0)) * ts
+                center = QPointF(x0 * ts + ts / 2, y0 * ts + ts / 2)
+                painter.drawEllipse(center, radius_px, radius_px)
+            else:
+                points = [
+                    QPointF(px * ts + ts / 2, py * ts + ts / 2)
+                    for px, py in self._preview_points
+                ]
+                for i in range(len(points) - 1):
+                    painter.drawLine(points[i], points[i + 1])
+                if self._hover_cell is not None:
+                    hx, hy = self._hover_cell
+                    painter.drawLine(points[-1], QPointF(hx * ts + ts / 2, hy * ts + ts / 2))
 
         for (ex, ey) in self.events:
             is_selected = (ex, ey) == self.selected_event_cell

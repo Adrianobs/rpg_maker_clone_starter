@@ -12,20 +12,26 @@ from typing import Any
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
     QLabel,
-    QListWidget,
     QMainWindow,
     QScrollArea,
+    QSpinBox,
     QSplitter,
     QToolBar,
     QVBoxLayout,
     QWidget,
 )
 
+from core.map_data import resize_map
+from core.tileset import resolve_tileset_path
 from core.variables import VariableStore
 from editor.event_inspector import EventInspector
 from editor.layer_panel import LayerPanel
 from editor.map_canvas import MapCanvas
+from editor.tileset_palette import TilesetPalette
 from editor.variables_dialog import VariablesDialog
 
 TOOL_LABELS: tuple[tuple[str, str], ...] = (
@@ -37,6 +43,50 @@ TOOL_LABELS: tuple[tuple[str, str], ...] = (
     ("triangle", "Triângulo"),
     ("polygon", "Polígono"),
 )
+
+
+class ResizeMapDialog(QDialog):
+    """Diálogo para informar nova largura e altura do mapa ativo."""
+
+    def __init__(
+        self,
+        current_width: int,
+        current_height: int,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Redimensionar Mapa")
+
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+
+        self.width_spin = QSpinBox(self)
+        self.width_spin.setRange(1, 1000)
+        self.width_spin.setValue(max(1, current_width))
+
+        self.height_spin = QSpinBox(self)
+        self.height_spin.setRange(1, 1000)
+        self.height_spin.setValue(max(1, current_height))
+
+        form.addRow("Largura:", self.width_spin)
+        form.addRow("Altura:", self.height_spin)
+        layout.addLayout(form)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            parent=self,
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def selected_width(self) -> int:
+        """Retorna a largura informada no diálogo."""
+        return int(self.width_spin.value())
+
+    def selected_height(self) -> int:
+        """Retorna a altura informada no diálogo."""
+        return int(self.height_spin.value())
 
 
 class EditorMainWindow(QMainWindow):
@@ -70,14 +120,15 @@ class EditorMainWindow(QMainWindow):
         palette_layout = QVBoxLayout(self.palette_panel)
         palette_layout.setContentsMargins(6, 6, 6, 6)
         palette_layout.addWidget(QLabel("Paleta de Tileset"))
-        self.tileset_list = QListWidget()
-        for tile_id in range(1, 13):
-            self.tileset_list.addItem(f"Tile {tile_id}")
-        self.tileset_list.setCurrentRow(0)
-        self.tileset_list.currentRowChanged.connect(
-            lambda row: self.canvas.set_active_tile_id(max(1, row + 1))
+        tileset_path = resolve_tileset_path(self.canvas.map_data.get("tileset_id"))
+        self.tileset_palette = TilesetPalette(
+            tile_size=self.canvas.tile_size,
+            tileset_path=tileset_path,
         )
-        palette_layout.addWidget(self.tileset_list)
+        self.tileset_palette.tile_selected.connect(self.canvas.set_active_tile_id)
+        self.canvas.set_tileset_path(tileset_path)
+        self.canvas.set_active_tile_id(self.tileset_palette.selected_tile_id)
+        palette_layout.addWidget(self.tileset_palette)
         self.palette_panel.setMinimumWidth(180)
 
         # Canvas central dentro de área rolável
@@ -156,6 +207,10 @@ class EditorMainWindow(QMainWindow):
         self.variables_action.triggered.connect(self.open_variables_dialog)
         toolbar.addAction(self.variables_action)
 
+        self.resize_map_action = QAction("Redimensionar Mapa", self)
+        self.resize_map_action.triggered.connect(lambda _checked=False: self.open_resize_map_dialog())
+        toolbar.addAction(self.resize_map_action)
+
         toolbar.addSeparator()
 
         self.quick_test_action = QAction("Teste Rápido", self)
@@ -199,6 +254,27 @@ class EditorMainWindow(QMainWindow):
         """Abre o diálogo global de gerenciamento de variáveis tipadas."""
         dialog = VariablesDialog(store=self.variable_store, parent=self)
         dialog.exec()
+        return dialog
+
+    def resize_active_map(self, nova_largura: int, nova_altura: int) -> dict[str, Any]:
+        """Redimensiona o mapa ativo via core/map_data.py e atualiza o canvas."""
+        resized = resize_map(self.canvas.map_data, nova_largura, nova_altura)
+        self.canvas.map_data = resized
+        self.canvas.history.clear()
+        self.canvas._update_minimum_size()
+        self.canvas.update()
+        self.canvas.map_changed.emit()
+        return resized
+
+    def open_resize_map_dialog(self) -> ResizeMapDialog:
+        """Abre o diálogo 'Redimensionar Mapa' e aplica as novas dimensões se confirmado."""
+        dialog = ResizeMapDialog(
+            current_width=int(self.canvas.map_data.get("largura", 1)),
+            current_height=int(self.canvas.map_data.get("altura", 1)),
+            parent=self,
+        )
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.resize_active_map(dialog.selected_width(), dialog.selected_height())
         return dialog
 
     def select_tool(self, tool_id: str) -> None:

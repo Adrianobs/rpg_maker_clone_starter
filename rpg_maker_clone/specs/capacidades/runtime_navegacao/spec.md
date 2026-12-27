@@ -55,3 +55,14 @@ O sistema MUST monitorar loops infinitos em eventos, travamentos de renderizaç�
 #### Scenario: Detecção de corrupção de estado das variáveis
 - **WHEN** o estado das variáveis tipadas contém um valor incompatível com o tipo declarado ou fora do schema
 - **THEN** o watchdog de integridade levanta `WatchdogViolation`
+
+### Requirement: Carregamento e fatiamento de tileset PNG no runtime
+O sistema MUST carregar no `runtime/` (`pygame-ce`) o mesmo PNG de tileset utilizado pelo editor, validando dimensões múltiplas de `tamanho_tile` e fatiando os tiles por índice (`col = tile_id % cols`, `row = tile_id // cols`) para renderizar as 5 camadas.
+
+#### Scenario: Renderização de camadas com tiles PNG em modo headless
+- **WHEN** o runtime executa em modo headless (`SDL_VIDEODRIVER=dummy`) com um PNG válido e um mapa de 5 camadas
+- **THEN** os tiles são carregados e fatiados corretamente e o renderizador desenha as camadas `abaixo_jogador` antes do jogador e `acima_jogador` depois do jogador sem erro
+
+#### Scenario: Fallback seguro na ausência do PNG no runtime
+- **WHEN** o arquivo PNG do tileset não existe no caminho esperado durante a execução do runtime
+- **THEN** o runtime aplica fallback seguro (placeholder sólido) e continua a renderização das camadas sem falhar

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 from typing import Any
@@ -82,6 +83,52 @@ def save_map(
     with path.open("w", encoding="utf-8") as file:
         json.dump(map_data, file, ensure_ascii=False, indent=2)
     return path
+
+
+def resize_map(
+    map_data: dict[str, Any],
+    nova_largura: int,
+    nova_altura: int,
+    schema_path: Path = DEFAULT_SCHEMA_PATH,
+) -> dict[str, Any]:
+    """Redimensiona um mapa existente preservando os tiles existentes em todas as 5 camadas."""
+    if (
+        isinstance(nova_largura, bool)
+        or not isinstance(nova_largura, int)
+        or nova_largura < 1
+    ):
+        raise ValueError("nova_largura deve ser um inteiro >= 1.")
+    if (
+        isinstance(nova_altura, bool)
+        or not isinstance(nova_altura, int)
+        or nova_altura < 1
+    ):
+        raise ValueError("nova_altura deve ser um inteiro >= 1.")
+
+    resized = copy.deepcopy(map_data)
+    altura_antiga = len(resized["camadas"][0]["dados"]) if resized.get("camadas") else 0
+    largura_antiga = (
+        len(resized["camadas"][0]["dados"][0])
+        if altura_antiga > 0
+        else 0
+    )
+
+    limite_y = min(altura_antiga, nova_altura)
+    limite_x = min(largura_antiga, nova_largura)
+
+    for camada in resized["camadas"]:
+        dados_antigos = camada["dados"]
+        novos_dados = [[-1 for _ in range(nova_largura)] for _ in range(nova_altura)]
+        for y in range(min(len(dados_antigos), limite_y)):
+            linha_antiga = dados_antigos[y]
+            for x in range(min(len(linha_antiga), limite_x)):
+                novos_dados[y][x] = linha_antiga[x]
+        camada["dados"] = novos_dados
+
+    resized["largura"] = nova_largura
+    resized["altura"] = nova_altura
+    validate_map_data(resized, schema_path=schema_path)
+    return resized
 
 
 def load_map(

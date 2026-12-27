@@ -117,3 +117,104 @@ def test_canvas_triangle_three_clicks(qtbot) -> None:
     qtbot.mouseClick(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 4, 5))
     assert window.canvas.preview_points == []
     assert window.canvas.map_data["camadas"][0]["dados"][2][2] == 2
+
+
+def test_canvas_pencil_drag_continuous_single_undo_redo(qtbot) -> None:
+    """WHEN o usuário arrasta o pincel em múltiplas células, THEN undo/redo atua em lote único."""
+    window = EditorMainWindow()
+    qtbot.addWidget(window)
+    window.show()
+
+    window.select_tool("pencil")
+    window.canvas.set_active_tile_id(4)
+    ts = window.canvas.tile_size
+    grid = window.canvas.map_data["camadas"][0]["dados"]
+
+    qtbot.mousePress(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 1, 1))
+    qtbot.mouseMove(window.canvas, pos=_cell_center(ts, 2, 1))
+    qtbot.mouseMove(window.canvas, pos=_cell_center(ts, 2, 1))  # célula repetida
+    qtbot.mouseMove(window.canvas, pos=_cell_center(ts, 3, 1))
+    qtbot.mouseRelease(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 3, 1))
+
+    assert grid[1][1] == 4
+    assert grid[1][2] == 4
+    assert grid[1][3] == 4
+
+    assert window.canvas.undo() is True
+    assert grid[1][1] == EMPTY_TILE
+    assert grid[1][2] == EMPTY_TILE
+    assert grid[1][3] == EMPTY_TILE
+
+    assert window.canvas.redo() is True
+    assert grid[1][1] == 4
+    assert grid[1][2] == 4
+    assert grid[1][3] == 4
+
+
+def test_canvas_pencil_drag_respects_locked_layer(qtbot) -> None:
+    """WHEN a camada está travada, THEN arrastar o pincel não altera células nem o histórico."""
+    window = EditorMainWindow()
+    qtbot.addWidget(window)
+    window.show()
+
+    window.select_tool("pencil")
+    window.canvas.set_active_tile_id(6)
+    window.layer_panel.locked_checkbox.setChecked(True)
+    ts = window.canvas.tile_size
+    grid = window.canvas.map_data["camadas"][0]["dados"]
+
+    qtbot.mousePress(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 1, 2))
+    qtbot.mouseMove(window.canvas, pos=_cell_center(ts, 2, 2))
+    qtbot.mouseMove(window.canvas, pos=_cell_center(ts, 3, 2))
+    qtbot.mouseRelease(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 3, 2))
+
+    assert grid[2][1] == EMPTY_TILE
+    assert grid[2][2] == EMPTY_TILE
+    assert grid[2][3] == EMPTY_TILE
+    assert window.canvas.history.can_undo is False
+
+
+def test_canvas_rectangle_drag_preview_and_confirm(qtbot) -> None:
+    """WHEN o usuário arrasta com retângulo, THEN exibe pré-visualização antes de confirmar."""
+    window = EditorMainWindow()
+    qtbot.addWidget(window)
+    window.show()
+
+    window.select_tool("rectangle")
+    window.canvas.set_active_tile_id(7)
+    ts = window.canvas.tile_size
+    grid = window.canvas.map_data["camadas"][0]["dados"]
+
+    qtbot.mousePress(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 2, 2))
+    qtbot.mouseMove(window.canvas, pos=_cell_center(ts, 4, 3))
+
+    assert len(window.canvas.preview_points) == 4
+    assert grid[2][2] == EMPTY_TILE
+
+    qtbot.mouseRelease(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 4, 3))
+    assert window.canvas.preview_points == []
+    assert grid[2][2] == 7
+    assert grid[3][4] == 7
+
+
+def test_canvas_circle_drag_preview_and_confirm(qtbot) -> None:
+    """WHEN o usuário arrasta com círculo, THEN exibe pré-visualização antes de confirmar."""
+    window = EditorMainWindow()
+    qtbot.addWidget(window)
+    window.show()
+
+    window.select_tool("circle")
+    window.canvas.set_active_tile_id(8)
+    ts = window.canvas.tile_size
+    grid = window.canvas.map_data["camadas"][0]["dados"]
+
+    qtbot.mousePress(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 5, 5))
+    qtbot.mouseMove(window.canvas, pos=_cell_center(ts, 7, 5))
+
+    assert window.canvas.preview_points == [(5, 5), (7, 5)]
+    assert grid[5][5] == EMPTY_TILE
+
+    qtbot.mouseRelease(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 7, 5))
+    assert window.canvas.preview_points == []
+    assert grid[5][5] == 8
+    assert grid[5][7] == 8

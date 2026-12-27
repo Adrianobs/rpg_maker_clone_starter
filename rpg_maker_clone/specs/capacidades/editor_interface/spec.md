@@ -17,11 +17,27 @@ O sistema MUST permitir selecionar qualquer uma das 5 camadas e controlar sua vi
 - **THEN** nenhuma célula da camada travada é alterada
 
 ### Requirement: Canvas integrado às ferramentas geométricas e desfazer/refazer
-O sistema MUST permitir desenhar no canvas usando as ferramentas de `core/drawing_tools.py` (lápis, borracha, balde, retângulo, círculo, triângulo por 3 cliques e polígono livre com pré-visualização) e suportar desfazer e refazer.
+O sistema MUST permitir desenhar no canvas usando as ferramentas de `core/drawing_tools.py` (lápis/pincel com pintura por clique ou arraste contínuo agrupado em uma única operação de histórico, borracha, balde, retângulo e círculo com pré-visualização dinâmica durante o arraste, triângulo por 3 cliques e polígono livre com pré-visualização) e suportar desfazer e refazer.
 
 #### Scenario: Desenho com pré-visualização e desfazer/refazer
 - **WHEN** o usuário clica com uma ferramenta ativa no canvas e aciona desfazer
 - **THEN** as células alteradas pela operação são revertidas ao estado anterior e restauradas ao acionar refazer
+
+#### Scenario: Pintura contínua por arraste com pincel agrupada no histórico
+- **WHEN** o usuário pressiona o botão esquerdo do mouse com a ferramenta pincel/lápis ativa, arrasta sobre múltiplas células de uma camada desbloqueada e solta o botão
+- **THEN** todas as células percorridas recebem o tile selecionado, um único desfazer reverte todo o traço ao estado anterior e um único refazer restaura todo o traço
+
+#### Scenario: Bloqueio de pincel por arraste em camada travada
+- **WHEN** o usuário ativa a trava de edição em uma camada, pressiona o botão esquerdo e arrasta com o pincel sobre o canvas
+- **THEN** nenhuma célula da camada travada é alterada e nenhuma operação é registrada no histórico
+
+#### Scenario: Pré-visualização dinâmica de retângulo durante o arraste
+- **WHEN** o usuário seleciona a ferramenta retângulo, pressiona o botão esquerdo em uma célula inicial e move o mouse para outra célula sem soltar
+- **THEN** o canvas exibe a pré-visualização dinâmica do retângulo seguindo o padrão visual de triângulo e polígono sem alterar ainda a camada ativa, e confirma a forma em uma única operação de histórico ao soltar o botão
+
+#### Scenario: Pré-visualização dinâmica de círculo durante o arraste
+- **WHEN** o usuário seleciona a ferramenta círculo, pressiona o botão esquerdo em uma célula inicial e move o mouse para outra célula sem soltar
+- **THEN** o canvas exibe a pré-visualização dinâmica do círculo seguindo o padrão visual de triângulo e polígono sem alterar ainda a camada ativa, e confirma a forma em uma única operação de histórico ao soltar o botão
 
 ### Requirement: Modo de edição de eventos sobreposto ao mapa
 O sistema MUST permitir alternar para um modo de edição de eventos sobreposto às camadas do mapa no editor, selecionando e posicionando eventos nas células.
@@ -50,3 +66,32 @@ O sistema MUST permitir acionar o teste rápido no `editor/`, salvando o mapa e 
 #### Scenario: Disparo do teste rápido a partir do editor
 - **WHEN** o usuário aciona a ação **Teste Rápido** na barra de ferramentas
 - **THEN** o mapa e as variáveis atuais são salvos em JSON UTF-8 e o runtime é iniciado em subprocesso isolado apontando para os arquivos salvos
+
+### Requirement: Ação e diálogo para redimensionar o mapa ativo
+O sistema MUST oferecer uma opção/diálogo "Redimensionar Mapa" na janela principal do editor permitindo ao usuário informar nova largura e altura (inteiros >= 1). Ao confirmar, o editor MUST aplicar o redimensionamento via `core/map_data.py` e atualizar o canvas (e o estado/histórico do mapa, se aplicável).
+
+#### Scenario: Confirmar redimensionamento no editor
+- **WHEN** o usuário aciona "Redimensionar Mapa", informa nova largura e altura válidas e confirma o diálogo
+- **THEN** o mapa ativo assume as novas dimensões e o canvas do editor é atualizado preservando os tiles existentes
+
+#### Scenario: Cancelar redimensionamento no editor
+- **WHEN** o usuário abre o diálogo "Redimensionar Mapa" e cancela a ação
+- **THEN** as dimensões do mapa ativo e o canvas permanecem inalterados
+
+### Requirement: Paleta de tileset vertical baseada em PNG com rolagem
+O sistema MUST exibir na paleta do editor os recortes reais de um tileset PNG com largura fixa em múltiplos de `tamanho_tile` e altura dinâmica múltipla de `tamanho_tile`, usando barra de rolagem vertical (`QScrollArea`) quando a altura exceder a área visível.
+
+#### Scenario: Carregamento e exibição de tileset PNG válido
+- **WHEN** o editor carrega um mapa cujo `tileset_id` aponta para um PNG válido com dimensões múltiplas de `tamanho_tile`
+- **THEN** a paleta exibe os recortes fatiados por índice (`col = tile_id % cols`, `row = tile_id // cols`) com rolagem vertical e permite selecionar qualquer tile válido
+
+#### Scenario: Fallback seguro quando o PNG não existe
+- **WHEN** o arquivo PNG referente ao `tileset_id` não existe ou falha ao carregar
+- **THEN** o editor não lança exceção não tratada e exibe um fallback visual seguro na paleta e no canvas
+
+### Requirement: Renderização de tiles reais no canvas do editor
+O sistema MUST desenhar os tiles das 5 camadas no canvas do editor usando os recortes reais do PNG carregado, respeitando a visibilidade e a opacidade de cada camada.
+
+#### Scenario: Pintura com tile real do PNG no canvas
+- **WHEN** o usuário seleciona um tile na paleta PNG e pinta em uma camada visível e desbloqueada
+- **THEN** o canvas exibe o recorte real correspondente àquele `tile_id` na célula pintada

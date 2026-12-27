@@ -8,6 +8,8 @@ from typing import Any, Literal
 
 import pygame
 
+from runtime.tileset import RuntimeTileset
+
 LayerGroup = Literal["abaixo_jogador", "acima_jogador"]
 DrawLayerCallback = Callable[[pygame.Surface, Any], None]
 DrawPlayerCallback = Callable[[pygame.Surface], None]
@@ -65,6 +67,29 @@ class LayeredRenderer:
                 draw_order.append(layer.name)
 
         return draw_order
+
+    @staticmethod
+    def render_tile_grid(
+        target: pygame.Surface,
+        grid: Sequence[Sequence[int]],
+        tileset: RuntimeTileset,
+        opacity: float = 1.0,
+    ) -> None:
+        """Desenha uma matriz de ``tile_id`` usando o ``RuntimeTileset`` fornecido."""
+        clamped_opacity = max(0.0, min(1.0, opacity))
+        if clamped_opacity == 0.0:
+            return
+        ts = tileset.tile_size
+        alpha = round(clamped_opacity * 255)
+        for y, row in enumerate(grid):
+            for x, tile_id in enumerate(row):
+                if tile_id < 0:
+                    continue
+                tile_surface = tileset.get_tile_surface(tile_id)
+                if clamped_opacity < 1.0:
+                    tile_surface = tile_surface.copy()
+                    tile_surface.set_alpha(alpha)
+                target.blit(tile_surface, (x * ts, y * ts))
 
     @staticmethod
     def _draw_single_layer(
