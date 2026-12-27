@@ -3,7 +3,7 @@
 ## Requirements
 
 ### Requirement: Ferramentas geométricas e preenchimento
-O sistema MUST implementar lápis/pincel (suportando aplicação pontual e agrupamento de traço contínuo em lote), borracha, balde, retângulo, círculo, triângulo por 3 vértices e polígono livre por lista de vértices apenas na camada ativa. O sistema MUST suportar desfazer e refazer operações em lote.
+O sistema MUST implementar lápis/pincel (suportando aplicação pontual e agrupamento de traço contínuo em lote), borracha (suportando remoção pontual, agrupamento de traço contínuo em lote e remoção retangular em lote), balde, retângulo, círculo, triângulo por 3 vértices e polígono livre por lista de vértices apenas na camada ativa. O sistema MUST suportar desfazer e refazer operações em lote.
 
 #### Scenario: Balde em área cercada
 - **WHEN** o usuário aplica o balde dentro de uma região fechada por tiles de valor 5
@@ -16,6 +16,14 @@ O sistema MUST implementar lápis/pincel (suportando aplicação pontual e agrup
 #### Scenario: Traço contínuo de pincel em lote e desfazer
 - **WHEN** o usuário aplica uma sequência contínua de células no mesmo traço de pincel e em seguida aciona desfazer
 - **THEN** todas as células alteradas no traço retornam exatamente aos valores anteriores à operação
+
+#### Scenario: Traço contínuo de borracha em lote e desfazer
+- **WHEN** o usuário aplica uma sequência contínua de células no mesmo traço de borracha e em seguida aciona desfazer
+- **THEN** todas as células alteradas no traço retornam exatamente aos valores anteriores à operação
+
+#### Scenario: Remoção retangular em lote com borracha e desfazer
+- **WHEN** o usuário apaga uma região retangular com a borracha e em seguida aciona desfazer
+- **THEN** todas as células alteradas dentro do retângulo retornam exatamente aos valores anteriores à operação
 
 ### Requirement: Cópia e colagem retangular de região em múltiplas camadas
 O sistema MUST permitir recortar uma região retangular de uma ou mais camadas do mapa e carimbar/colar essa estrutura em outra posição, respeitando os limites do mapa e camadas travadas, e agrupando toda a colagem em uma única operação de desfazer/refazer.

@@ -17,7 +17,7 @@ O sistema MUST permitir selecionar qualquer uma das 5 camadas e controlar sua vi
 - **THEN** nenhuma célula da camada travada é alterada
 
 ### Requirement: Canvas integrado às ferramentas geométricas e desfazer/refazer
-O sistema MUST permitir desenhar no canvas usando as ferramentas de `core/drawing_tools.py` (lápis/pincel com pintura por clique ou arraste contínuo agrupado em uma única operação de histórico, borracha, balde, retângulo e círculo com pré-visualização dinâmica durante o arraste, triângulo por 3 cliques e polígono livre com pré-visualização) e suportar desfazer e refazer.
+O sistema MUST permitir desenhar no canvas usando as ferramentas de `core/drawing_tools.py` (lápis/pincel com pintura por clique ou arraste contínuo agrupado em uma única operação de histórico, borracha com remoção por clique, arraste contínuo agrupado em uma única operação de histórico e apagamento em retângulo com `Shift` + arraste com pré-visualização dinâmica, balde, retângulo e círculo com pré-visualização dinâmica durante o arraste, triângulo por 3 cliques e polígono livre com pré-visualização) e suportar desfazer e refazer.
 
 #### Scenario: Desenho com pré-visualização e desfazer/refazer
 - **WHEN** o usuário clica com uma ferramenta ativa no canvas e aciona desfazer
@@ -38,6 +38,25 @@ O sistema MUST permitir desenhar no canvas usando as ferramentas de `core/drawin
 #### Scenario: Pré-visualização dinâmica de círculo durante o arraste
 - **WHEN** o usuário seleciona a ferramenta círculo, pressiona o botão esquerdo em uma célula inicial e move o mouse para outra célula sem soltar
 - **THEN** o canvas exibe a pré-visualização dinâmica do círculo seguindo o padrão visual de triângulo e polígono sem alterar ainda a camada ativa, e confirma a forma em uma única operação de histórico ao soltar o botão
+
+#### Scenario: Remoção contínua por arraste com borracha agrupada no histórico
+- **WHEN** o usuário pressiona o botão esquerdo do mouse com a ferramenta borracha ativa, arrasta sobre múltiplas células de uma camada desbloqueada (inclusive passando por células repetidas) e solta o botão
+- **THEN** todas as células percorridas são apagadas uma única vez, um único desfazer reverte todo o traço ao estado anterior e um único refazer restaura a remoção de todo o traço
+
+#### Scenario: Bloqueio de borracha por arraste em camada travada
+- **WHEN** o usuário ativa a trava de edição em uma camada, pressiona o botão esquerdo e arrasta com a borracha sobre o canvas (com ou sem `Shift`)
+- **THEN** nenhuma célula da camada travada é alterada e nenhuma operação é registrada no histórico
+
+#### Scenario: Pré-visualização dinâmica e apagamento em retângulo com Shift + borracha
+- **WHEN** o usuário seleciona a ferramenta borracha, segura `Shift`, pressiona o botão esquerdo em uma célula inicial e move o mouse para outra célula sem soltar
+- **THEN** o canvas exibe um preview/contorno retangular dinâmico sem alterar ainda a camada ativa, e ao soltar o botão esquerdo apaga todos os tiles da camada ativa dentro desse retângulo em uma única operação no histórico de desfazer/refazer
+
+### Requirement: Limpeza de estado de arraste e preview da borracha
+O sistema MUST limpar imediatamente o estado de arraste contínuo e o preview retangular da borracha ao trocar de ferramenta, trocar de camada ou entrar em modo de eventos ou colisão.
+
+#### Scenario: Troca de ferramenta ou camada durante preview da borracha
+- **WHEN** o usuário possui um estado de arraste ou preview retangular ativo na borracha e troca de ferramenta, troca de camada ou entra em modo de eventos/colisão
+- **THEN** o preview é removido, o arraste é cancelado e nenhuma célula é apagada indevidamente
 
 ### Requirement: Modo de edição de eventos sobreposto ao mapa
 O sistema MUST permitir alternar para um modo de edição de eventos sobreposto às camadas do mapa no editor, selecionando eventos existentes para edição ou criando novos eventos em células vazias sem alterar os tiles das camadas.

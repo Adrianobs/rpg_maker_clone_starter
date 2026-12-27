@@ -124,6 +124,10 @@ class MapCanvas(QWidget):
         self._is_painting_pencil = False
         self._pencil_stroke_changes: list[CellChange] = []
         self._pencil_stroke_seen: set[Point] = set()
+        self._is_erasing = False
+        self._eraser_stroke_changes: list[CellChange] = []
+        self._eraser_stroke_seen: set[Point] = set()
+        self._is_eraser_rect = False
 
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -256,15 +260,22 @@ class MapCanvas(QWidget):
         self._pencil_stroke_changes.clear()
         self._pencil_stroke_seen.clear()
 
+    def _clear_eraser_stroke(self) -> None:
+        """Limpa o estado transitório do traço contínuo e do retângulo da borracha."""
+        self._is_erasing = False
+        self._is_eraser_rect = False
+        self._eraser_stroke_changes.clear()
+        self._eraser_stroke_seen.clear()
+
     def _update_shape_preview(self, end_cell: Point | None) -> None:
-        """Atualiza os pontos de pré-visualização para retângulo e círculo."""
+        """Atualiza os pontos de pré-visualização para retângulo, círculo e borracha retangular."""
         if self._drag_start is None or end_cell is None:
             self._preview_points.clear()
             self.preview_changed.emit([])
             return
         x0, y0 = self._drag_start
         x1, y1 = end_cell
-        if self.tool == "rectangle":
+        if self.tool == "rectangle" or (self.tool == "eraser" and self._is_eraser_rect):
             min_x, max_x = sorted((x0, x1))
             min_y, max_y = sorted((y0, y1))
             self._preview_points = [
@@ -284,6 +295,7 @@ class MapCanvas(QWidget):
         self.tool = tool
         self._drag_start = None
         self._clear_pencil_stroke()
+        self._clear_eraser_stroke()
         self._preview_points.clear()
         self.preview_changed.emit([])
         self.tool_changed.emit(tool)
@@ -294,6 +306,7 @@ class MapCanvas(QWidget):
         self.active_layer = layer_index
         self._drag_start = None
         self._clear_pencil_stroke()
+        self._clear_eraser_stroke()
         self._preview_points.clear()
         self.preview_changed.emit([])
         self.update()
@@ -316,6 +329,7 @@ class MapCanvas(QWidget):
             self.collision_mode_changed.emit(False)
         self._drag_start = None
         self._clear_pencil_stroke()
+        self._clear_eraser_stroke()
         self._preview_points.clear()
         self.preview_changed.emit([])
         self.event_mode_changed.emit(self.event_mode)
@@ -329,6 +343,7 @@ class MapCanvas(QWidget):
             self.event_mode_changed.emit(False)
         self._drag_start = None
         self._clear_pencil_stroke()
+        self._clear_eraser_stroke()
         self._preview_points.clear()
         self.preview_changed.emit([])
         self.collision_mode_changed.emit(self.collision_mode)
@@ -592,14 +607,25 @@ class MapCanvas(QWidget):
                 self._pencil_stroke_changes.extend(changes)
                 self.map_changed.emit()
         elif self.tool == "eraser":
-            if apply_eraser(
-                self.map_data,
-                self.active_layer,
-                gx,
-                gy,
-                history=self.history,
-            ):
-                self.map_changed.emit()
+            if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+                self._is_eraser_rect = True
+                self._drag_start = cell
+                self._hover_cell = cell
+                self._update_shape_preview(cell)
+            else:
+                self._is_erasing = True
+                self._eraser_stroke_changes.clear()
+                self._eraser_stroke_seen = {cell}
+                changes = apply_eraser(
+                    self.map_data,
+                    self.active_layer,
+                    gx,
+                    gy,
+                    history=None,
+                )
+                if changes:
+                    self._eraser_stroke_changes.extend(changes)
+                    self.map_changed.emit()
         elif self.tool == "bucket":
             if apply_bucket(
                 self.map_data,
@@ -675,7 +701,29 @@ class MapCanvas(QWidget):
                     self.map_changed.emit()
                     self.update()
             return
-        if self._drag_start is not None and self.tool in ("rectangle", "circle"):
+        if self._is_erasing:
+            if self._layer_is_locked():
+                self._clear_eraser_stroke()
+                return
+            if self._hover_cell is not None and self._hover_cell not in self._eraser_stroke_seen:
+                self._eraser_stroke_seen.add(self._hover_cell)
+                gx, gy = self._hover_cell
+                changes = apply_eraser(
+                    self.map_data,
+                    self.active_layer,
+                    gx,
+                    gy,
+                    history=None,
+                )
+                if changes:
+                    self._eraser_stroke_changes.extend(changes)
+                    self.map_changed.emit()
+                    self.update()
+            return
+        if self._drag_start is not None and (
+            self.tool in ("rectangle", "circle")
+            or (self.tool == "eraser" and self._is_eraser_rect)
+        ):
             self._update_shape_preview(self._hover_cell)
             self.update()
             return
@@ -698,6 +746,12 @@ class MapCanvas(QWidget):
             self._clear_pencil_stroke()
             self.update()
             return
+        if self._is_erasing:
+            if not self.collision_mode and self._eraser_stroke_changes:
+                self.history.push(self._eraser_stroke_changes)
+            self._clear_eraser_stroke()
+            self.update()
+            return
         if self.collision_mode:
             if self._drag_start is not None and self.tool == "rectangle":
                 end_cell = self.cell_from_pos(event.position())
@@ -716,11 +770,14 @@ class MapCanvas(QWidget):
                 self._preview_points.clear()
                 self.preview_changed.emit([])
             self._drag_start = None
+            self._is_eraser_rect = False
             return
 
         end_cell = self.cell_from_pos(event.position())
         start_cell = self._drag_start
+        is_eraser_rect = self._is_eraser_rect
         self._drag_start = None
+        self._is_eraser_rect = False
         self._preview_points.clear()
         self.preview_changed.emit([])
         if end_cell is None:
@@ -730,7 +787,19 @@ class MapCanvas(QWidget):
         x0, y0 = start_cell
         x1, y1 = end_cell
         changes = []
-        if self.tool == "rectangle":
+        if self.tool == "eraser" and is_eraser_rect:
+            changes = apply_rectangle(
+                self.map_data,
+                self.active_layer,
+                x0,
+                y0,
+                x1,
+                y1,
+                EMPTY_TILE,
+                filled=True,
+                history=self.history,
+            )
+        elif self.tool == "rectangle":
             changes = apply_rectangle(
                 self.map_data,
                 self.active_layer,
@@ -806,7 +875,11 @@ class MapCanvas(QWidget):
 
         if self._preview_points:
             painter.setPen(QPen(QColor(255, 215, 0), 2))
-            if self.tool == "rectangle" and self._drag_start is not None and len(self._preview_points) == 4:
+            if (
+                (self.tool == "rectangle" or (self.tool == "eraser" and self._is_eraser_rect))
+                and self._drag_start is not None
+                and len(self._preview_points) == 4
+            ):
                 points = [
                     QPointF(px * ts + ts / 2, py * ts + ts / 2)
                     for px, py in self._preview_points

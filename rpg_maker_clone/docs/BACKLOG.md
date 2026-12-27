@@ -49,7 +49,7 @@ Registro de próximas mudanças planejadas em formato flexível (intenção e es
 
 ---
 
-## 7. 012-borracha-por-arraste
+## 7. 012-borracha-por-arraste (Concluído)
 - **Tipo / Capacidades:** `MODIFIED` em `editor_interface` / `ferramentas_desenho`
 - **Borracha contínua por arraste:** Ao usar a ferramenta borracha, permitir pressionar o botão esquerdo do mouse e arrastar sobre o canvas para apagar tiles continuamente (não apenas por clique individual), ignorando células repetidas e agrupando todo o traço em uma única operação no histórico de undo/redo (seguindo o mesmo padrão do pincel).
 - **Apagar em retângulo com Shift:** Ao segurar `Shift` enquanto usa a borracha, permitir arrastar para selecionar uma área retangular (com preview/contorno dinâmico durante o arraste) e apagar todos os tiles da camada ativa dentro desse retângulo ao soltar o botão esquerdo, também como uma única operação no histórico de undo/redo.
