@@ -203,6 +203,10 @@ class EventInspector(QWidget):
 
         root_layout.addWidget(pages_group)
 
+        self.save_button = QPushButton("Salvar evento")
+        self.save_button.clicked.connect(self.save_event)
+        root_layout.addWidget(self.save_button)
+
     def load_event(self, event_data: dict[str, Any]) -> None:
         """Carrega os dados de um evento no inspetor."""
         self._updating_ui = True
@@ -223,13 +227,39 @@ class EventInspector(QWidget):
             self.pos_y_spin.setValue(int(pos[1]) if len(pos) > 1 else 0)
             self.direction_combo.setCurrentText(str(self._event["direction"]))
 
+            self.route_step_combo.setCurrentIndex(0)
             self.route_list.clear()
             for step in self._event["move_route"]:
                 self.route_list.addItem(str(step))
 
+            self.cmd_type_combo.setCurrentIndex(0)
+            self.cmd_target_input.clear()
+            self.cmd_value_input.clear()
+
             self._refresh_page_combo(0)
         finally:
             self._updating_ui = False
+
+    def save_event(self) -> dict[str, Any]:
+        """Sincroniza os campos atuais e emite ``event_changed`` para salvamento in-place."""
+        self._event["id"] = self.id_input.text().strip() or "event_1"
+        self._event["sprite"] = self.sprite_input.text().strip()
+        self._event["position"] = [self.pos_x_spin.value(), self.pos_y_spin.value()]
+        self._event["direction"] = self.direction_combo.currentText()
+        page = self._current_page()
+        if page is not None:
+            var_name = self.cond_var_input.text().strip()
+            if not var_name:
+                page["condition"] = None
+            else:
+                page["condition"] = {
+                    "variable": var_name,
+                    "operator": self.cond_op_combo.currentText(),
+                    "value": parse_literal_value(self.cond_val_input.text()),
+                }
+        data = self.to_dict()
+        self._emit_changed()
+        return data
 
     def to_dict(self) -> dict[str, Any]:
         """Retorna uma cópia serializável em JSON do evento atual."""

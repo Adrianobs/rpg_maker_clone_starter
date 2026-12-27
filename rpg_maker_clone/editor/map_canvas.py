@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from copy import deepcopy
 from typing import Any
 
 from PySide6.QtCore import QPointF, Qt, Signal
@@ -54,6 +55,7 @@ def create_empty_map(width: int = 16, height: int = 12, layer_count: int = 5) ->
             }
             for i in range(layer_count)
         ],
+        "eventos": [],
     }
 
 
@@ -86,6 +88,7 @@ class MapCanvas(QWidget):
         self.event_mode = False
         self.events: dict[Point, dict[str, Any]] = {}
         self.selected_event_cell: Point | None = None
+        self._load_events_from_map_data()
 
         self._is_layer_locked = is_layer_locked
         self._is_layer_visible = is_layer_visible
@@ -181,16 +184,65 @@ class MapCanvas(QWidget):
         self.event_mode_changed.emit(self.event_mode)
         self.update()
 
+    def _event_cell(self, event_data: dict[str, Any]) -> Point | None:
+        pos = event_data.get("position")
+        if not isinstance(pos, (list, tuple)) or len(pos) < 2:
+            return None
+        return (int(pos[0]), int(pos[1]))
+
+    def _load_events_from_map_data(self) -> None:
+        """Carrega eventos existentes de ``map_data['eventos']`` indexados por célula."""
+        self.events.clear()
+        for raw_event in self.map_data.get("eventos", []):
+            if not isinstance(raw_event, dict):
+                continue
+            cell = self._event_cell(raw_event)
+            if cell is not None:
+                self.events[cell] = deepcopy(raw_event)
+
+    def _sync_event_in_map_data(
+        self,
+        old_cell: Point | None,
+        new_cell: Point,
+        event_data: dict[str, Any],
+    ) -> None:
+        """Atualiza ``map_data['eventos']`` in-place evitando duplicatas na mesma célula."""
+        eventos = self.map_data.setdefault("eventos", [])
+        target_cells = {new_cell}
+        if old_cell is not None:
+            target_cells.add(old_cell)
+
+        updated = False
+        new_eventos: list[dict[str, Any]] = []
+        for existing in eventos:
+            if not isinstance(existing, dict):
+                new_eventos.append(existing)
+                continue
+            existing_cell = self._event_cell(existing)
+            if existing_cell in target_cells:
+                if not updated:
+                    new_eventos.append(deepcopy(event_data))
+                    updated = True
+            else:
+                new_eventos.append(existing)
+
+        if not updated:
+            new_eventos.append(deepcopy(event_data))
+
+        self.map_data["eventos"] = new_eventos
+
     def update_event(self, event_data: dict[str, Any]) -> None:
         """Atualiza os dados do evento selecionado a partir do inspetor."""
-        pos = event_data.get("position", [0, 0])
-        if len(pos) < 2:
+        cell = self._event_cell(event_data)
+        if cell is None:
             return
-        cell = (int(pos[0]), int(pos[1]))
-        if self.selected_event_cell is not None and self.selected_event_cell != cell:
-            self.events.pop(self.selected_event_cell, None)
+        old_cell = self.selected_event_cell
+        if old_cell is not None and old_cell != cell:
+            self.events.pop(old_cell, None)
         self.selected_event_cell = cell
-        self.events[cell] = dict(event_data)
+        self.events[cell] = deepcopy(event_data)
+        self._sync_event_in_map_data(old_cell, cell, event_data)
+        self.map_changed.emit()
         self.update()
 
     def _layer_is_locked(self) -> bool:
@@ -258,9 +310,11 @@ class MapCanvas(QWidget):
 
         if self.event_mode:
             if cell not in self.events:
-                self.events[cell] = default_event(event_id=f"event_{gx}_{gy}", x=gx, y=gy)
+                new_event = default_event(event_id=f"event_{gx}_{gy}", x=gx, y=gy)
+                self.events[cell] = new_event
+                self._sync_event_in_map_data(None, cell, new_event)
             self.selected_event_cell = cell
-            self.event_selected.emit(dict(self.events[cell]))
+            self.event_selected.emit(deepcopy(self.events[cell]))
             self.update()
             return
 

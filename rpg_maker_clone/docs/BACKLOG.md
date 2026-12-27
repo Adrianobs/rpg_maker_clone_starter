@@ -25,7 +25,7 @@ Registro de próximas mudanças planejadas em formato flexível (intenção e es
 
 ---
 
-## 4. 009-editar-eventos
+## 4. 009-editar-eventos (Concluído)
 - **Tipo / Capacidades:** `ADDED` / `MODIFIED` em `editor_interface`
 - **Edição de eventos existentes:** Permitir selecionar, reabrir e editar propriedades, páginas condicionais e comandos de eventos já criados no mapa (na `004` o foco foi criação/sobreposição básica).
 
