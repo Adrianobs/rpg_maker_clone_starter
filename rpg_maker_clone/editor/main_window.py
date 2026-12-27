@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -31,6 +31,7 @@ from core.variables import VariableStore
 from editor.event_inspector import EventInspector
 from editor.layer_panel import LayerPanel
 from editor.map_canvas import MapCanvas
+from editor.minimap import MinimapWidget
 from editor.tileset_palette import TilesetPalette
 from editor.variables_dialog import VariablesDialog
 
@@ -126,6 +127,7 @@ class EditorMainWindow(QMainWindow):
             tileset_path=tileset_path,
         )
         self.tileset_palette.tile_selected.connect(self.canvas.set_active_tile_id)
+        self.canvas.tile_picked.connect(self.tileset_palette.select_tile)
         self.canvas.set_tileset_path(tileset_path)
         self.canvas.set_active_tile_id(self.tileset_palette.selected_tile_id)
         palette_layout.addWidget(self.tileset_palette)
@@ -142,6 +144,12 @@ class EditorMainWindow(QMainWindow):
         self.inspector_panel = QWidget()
         inspector_layout = QVBoxLayout(self.inspector_panel)
         inspector_layout.setContentsMargins(6, 6, 6, 6)
+        inspector_layout.addWidget(QLabel("Minimapa"))
+        self.minimap = MinimapWidget(map_data=self.canvas.map_data)
+        self.canvas.viewport_changed.connect(self.minimap.set_viewport_rect)
+        self.canvas.map_changed.connect(lambda: self.minimap.set_map_data(self.canvas.map_data))
+        self.minimap.set_viewport_rect(self.canvas.get_viewport_rect())
+        inspector_layout.addWidget(self.minimap)
         inspector_layout.addWidget(QLabel("Inspetor de Propriedades"))
         self.inspector_status = QLabel("Ferramenta: pencil | Camada: 0")
         inspector_layout.addWidget(self.inspector_status)
@@ -152,6 +160,7 @@ class EditorMainWindow(QMainWindow):
 
         self.canvas.tool_changed.connect(self._update_inspector)
         self.canvas.event_mode_changed.connect(self._update_inspector)
+        self.canvas.collision_mode_changed.connect(self._update_inspector)
         self.canvas.event_selected.connect(self.event_inspector.load_event)
         self.layer_panel.layer_selected.connect(self._update_inspector)
 
@@ -171,6 +180,7 @@ class EditorMainWindow(QMainWindow):
         self.setCentralWidget(self.main_splitter)
 
         self._build_toolbar()
+        self._build_shortcuts()
 
     def _build_toolbar(self) -> None:
         toolbar = QToolBar("Ferramentas", self)
@@ -197,11 +207,32 @@ class EditorMainWindow(QMainWindow):
 
         toolbar.addSeparator()
 
+        self.grid_action = QAction("Grade", self)
+        self.grid_action.setCheckable(True)
+        self.grid_action.setChecked(self.canvas.show_grid)
+        self.grid_action.toggled.connect(self.canvas.set_show_grid)
+        self.canvas.grid_visibility_changed.connect(self.grid_action.setChecked)
+        toolbar.addAction(self.grid_action)
+
+        self.autotile_action = QAction("Autotile", self)
+        self.autotile_action.setCheckable(True)
+        self.autotile_action.setChecked(self.canvas.autotile_enabled)
+        self.autotile_action.toggled.connect(self.canvas.set_autotile_enabled)
+        toolbar.addAction(self.autotile_action)
+
+        toolbar.addSeparator()
+
         self.event_mode_action = QAction("Modo Eventos", self)
         self.event_mode_action.setCheckable(True)
         self.event_mode_action.setChecked(self.canvas.event_mode)
         self.event_mode_action.toggled.connect(self.canvas.set_event_mode)
         toolbar.addAction(self.event_mode_action)
+
+        self.collision_mode_action = QAction("Editar Colisão", self)
+        self.collision_mode_action.setCheckable(True)
+        self.collision_mode_action.setChecked(self.canvas.collision_mode)
+        self.collision_mode_action.toggled.connect(self.canvas.set_collision_mode)
+        toolbar.addAction(self.collision_mode_action)
 
         self.variables_action = QAction("Variáveis", self)
         self.variables_action.triggered.connect(self.open_variables_dialog)
@@ -216,6 +247,17 @@ class EditorMainWindow(QMainWindow):
         self.quick_test_action = QAction("Teste Rápido", self)
         self.quick_test_action.triggered.connect(lambda _checked=False: self.launch_quick_test())
         toolbar.addAction(self.quick_test_action)
+
+    def _build_shortcuts(self) -> None:
+        """Registra os atalhos globais de teclado do editor."""
+        self.shortcuts = [
+            QShortcut(QKeySequence("G"), self, activated=self.canvas.toggle_grid),
+            QShortcut(QKeySequence("B"), self, activated=lambda: self.select_tool("pencil")),
+            QShortcut(QKeySequence("E"), self, activated=lambda: self.select_tool("eraser")),
+            QShortcut(QKeySequence("F"), self, activated=lambda: self.select_tool("bucket")),
+            QShortcut(QKeySequence("Ctrl+Z"), self, activated=self.canvas.undo),
+            QShortcut(QKeySequence("Ctrl+Y"), self, activated=self.canvas.redo),
+        ]
 
     def launch_quick_test(
         self,
@@ -286,7 +328,12 @@ class EditorMainWindow(QMainWindow):
             action.setChecked(tid == tool_id)
 
     def _update_inspector(self, *_args: Any) -> None:
-        mode = "eventos" if self.canvas.event_mode else self.canvas.tool
+        if self.canvas.collision_mode:
+            mode = f"colisao ({self.canvas.tool})"
+        elif self.canvas.event_mode:
+            mode = "eventos"
+        else:
+            mode = self.canvas.tool
         self.inspector_status.setText(
             f"Ferramenta: {mode} | Camada: {self.canvas.active_layer}"
         )

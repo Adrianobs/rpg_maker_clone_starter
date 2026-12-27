@@ -31,14 +31,14 @@ Registro de próximas mudanças planejadas em formato flexível (intenção e es
 
 ---
 
-## 5. 010-camada-de-colisao-e-profundidade
+## 5. 010-camada-de-colisao-e-profundidade (Concluído)
 - **Tipo / Capacidades:** `ADDED` / `MODIFIED` em `core_dados` + `editor_interface` + `runtime_navegacao` + `schemas/`
 - **Camada dedicada de colisão:** Adicionar uma camada/overlay lógica e visual de colisão (`passavel` / `bloqueado`) no editor, pintável com lápis/borracha/retângulo (ex.: overlay vermelho semitransparente no editor, invisível no jogo), lida diretamente por `runtime/collision.py`.
 - **Padrão de profundidade das 5 camadas:** Definir por padrão 2 camadas `abaixo_jogador`, 1 na mesma altura do jogador (Y-sort/eventos) e 2 `acima_jogador`.
 
 ---
 
-## 6. 011-qualidade-de-vida-editor
+## 6. 011-qualidade-de-vida-editor (Concluído)
 - **Tipo / Capacidades:** `ADDED` / `MODIFIED` em `editor_interface` + `ferramentas_desenho`
 - **Conta-gotas (Eyedropper):** Clicar com o botão direito (ou Alt + clique) em um tile no mapa copia aquele tile para o pincel automaticamente.
 - **Zoom e Pan no Canvas:** Zoom com `Ctrl + roda do mouse` e navegação arrastando a câmera com o botão do meio do mouse ou `Espaço + arraste`.

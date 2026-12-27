@@ -103,3 +103,25 @@ O sistema MUST desenhar os tiles das 5 camadas no canvas do editor usando os rec
 #### Scenario: Pintura com tile real do PNG no canvas
 - **WHEN** o usuário seleciona um tile na paleta PNG e pinta em uma camada visível e desbloqueada
 - **THEN** o canvas exibe o recorte real correspondente àquele `tile_id` na célula pintada
+
+### Requirement: Modo de edição visual de colisão no editor
+O sistema MUST oferecer uma ação/modo **Editar Colisão** no `editor/` que exibe um overlay semitransparente sobre células bloqueadas e permite pintar/apagar a matriz `colisao` com `lápis`, `borracha` e `retângulo` sem alterar as 5 camadas visuais de tiles.
+
+#### Scenario: Pintar e apagar colisão sem alterar tiles
+- **WHEN** o usuário ativa **Editar Colisão** e usa `lápis`, `borracha` ou `retângulo` sobre células do canvas
+- **THEN** apenas `map_data["colisao"]` é atualizado com `1` ou `0`, enquanto `map_data["camadas"]` permanece inalterado
+
+### Requirement: Conta-gotas (Eyedropper) no canvas
+O sistema MUST permitir copiar o tile sob o cursor no canvas usando clique com o botão direito ou `Alt + clique` esquerdo, selecionando automaticamente esse `tile_id` no pincel/paleta, com fallback para a primeira camada visível não vazia.
+
+### Requirement: Zoom e Pan no canvas
+O sistema MUST suportar zoom via `Ctrl + roda do mouse` com limites seguros de escala e navegação (pan) arrastando com o botão do meio do mouse ou `Espaço + arraste`.
+
+### Requirement: Grade alternável e atalhos de teclado
+O sistema MUST oferecer atalhos de teclado no editor: `G` para alternar a visibilidade da grade, `B` para pincel, `E` para borracha, `F` para balde, `Ctrl+Z` para desfazer e `Ctrl+Y` para refazer.
+
+### Requirement: Minimapa / Visão geral do mapa
+O sistema MUST exibir um minimapa com a visão geral do mapa inteiro e um retângulo indicando a área visível atual do canvas.
+
+### Requirement: Modo opcional de autotile ao pintar
+O sistema MUST oferecer um modo opcional no editor que, quando ativado, usa o cálculo de autotile de `core/` para ajustar automaticamente bordas e cantos ao pintar grama, água ou estrada.

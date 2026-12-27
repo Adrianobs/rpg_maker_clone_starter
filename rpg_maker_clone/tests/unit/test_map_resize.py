@@ -90,3 +90,27 @@ def test_resize_map_invalid_dimensions_raise_value_error(
     mapa = create_map("m4", "Mapa Inválido", largura=4, altura=4)
     with pytest.raises(ValueError):
         resize_map(mapa, largura, altura)  # type: ignore[arg-type]
+
+
+def test_resize_map_preserves_collision_matrix_on_expand_and_shrink() -> None:
+    mapa = create_map("m_col", "Mapa Colisão", largura=4, altura=3)
+    mapa["colisao"][0][0] = 1
+    mapa["colisao"][1][2] = 1
+    mapa["colisao"][2][3] = 1
+
+    expanded = resize_map(mapa, nova_largura=6, nova_altura=5)
+    assert len(expanded["colisao"]) == 5
+    assert all(len(row) == 6 for row in expanded["colisao"])
+    assert expanded["colisao"][0][0] == 1
+    assert expanded["colisao"][1][2] == 1
+    assert expanded["colisao"][2][3] == 1
+    assert expanded["colisao"][0][5] == 0
+    assert expanded["colisao"][4][0] == 0
+    validate_map_data(expanded)
+
+    shrunk = resize_map(expanded, nova_largura=3, nova_altura=2)
+    assert len(shrunk["colisao"]) == 2
+    assert all(len(row) == 3 for row in shrunk["colisao"])
+    assert shrunk["colisao"][0][0] == 1
+    assert shrunk["colisao"][1][2] == 1
+    validate_map_data(shrunk)

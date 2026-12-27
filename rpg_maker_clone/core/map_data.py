@@ -14,7 +14,7 @@ LAYER_COUNT = 5
 DEFAULT_LAYER_SPECS: tuple[tuple[str, str], ...] = (
     ("Chão", "abaixo_jogador"),
     ("Terreno", "abaixo_jogador"),
-    ("Objetos Baixos", "abaixo_jogador"),
+    ("Objetos Baixos", "mesma_altura"),
     ("Objetos Altos", "acima_jogador"),
     ("Telhados e Copa", "acima_jogador"),
 )
@@ -66,6 +66,7 @@ def create_map(
         "tileset_id": tileset_id,
         "camadas": camadas,
         "eventos": [],
+        "colisao": [[0 for _ in range(largura)] for _ in range(altura)],
     }
     validate_map_data(map_data)
     return map_data
@@ -124,6 +125,15 @@ def resize_map(
             for x in range(min(len(linha_antiga), limite_x)):
                 novos_dados[y][x] = linha_antiga[x]
         camada["dados"] = novos_dados
+
+    if "colisao" in resized and isinstance(resized["colisao"], list):
+        colisao_antiga = resized["colisao"]
+        nova_colisao = [[0 for _ in range(nova_largura)] for _ in range(nova_altura)]
+        for y in range(min(len(colisao_antiga), nova_altura)):
+            linha_antiga = colisao_antiga[y]
+            for x in range(min(len(linha_antiga), nova_largura)):
+                nova_colisao[y][x] = 1 if linha_antiga[x] else 0
+        resized["colisao"] = nova_colisao
 
     resized["largura"] = nova_largura
     resized["altura"] = nova_altura

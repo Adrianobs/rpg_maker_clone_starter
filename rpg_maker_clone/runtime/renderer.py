@@ -10,7 +10,7 @@ import pygame
 
 from runtime.tileset import RuntimeTileset
 
-LayerGroup = Literal["abaixo_jogador", "acima_jogador"]
+LayerGroup = Literal["abaixo_jogador", "mesma_altura", "acima_jogador"]
 DrawLayerCallback = Callable[[pygame.Surface, Any], None]
 DrawPlayerCallback = Callable[[pygame.Surface], None]
 
@@ -37,6 +37,17 @@ def partition_layers(
     return (below, above)
 
 
+def partition_layers_by_depth(
+    layers: Sequence[RenderLayer],
+) -> tuple[list[RenderLayer], list[RenderLayer], list[RenderLayer]]:
+    """Separa e ordena as camadas em abaixo, mesma altura e acima do jogador."""
+    ordered = sorted(layers, key=lambda layer: layer.order)
+    below = [layer for layer in ordered if layer.group == "abaixo_jogador"]
+    same = [layer for layer in ordered if layer.group == "mesma_altura"]
+    above = [layer for layer in ordered if layer.group == "acima_jogador"]
+    return (below, same, above)
+
+
 class LayeredRenderer:
     """Desenha camadas ``abaixo_jogador``, o jogador e camadas ``acima_jogador``."""
 
@@ -52,10 +63,14 @@ class LayeredRenderer:
         Retorna a sequência de nomes desenhados (incluindo ``"jogador"``) na ordem
         exata em que foram renderizados.
         """
-        below, above = partition_layers(layers)
+        below, same, above = partition_layers_by_depth(layers)
         draw_order: list[str] = []
 
         for layer in below:
+            if self._draw_single_layer(surface, layer, draw_layer):
+                draw_order.append(layer.name)
+
+        for layer in same:
             if self._draw_single_layer(surface, layer, draw_layer):
                 draw_order.append(layer.name)
 

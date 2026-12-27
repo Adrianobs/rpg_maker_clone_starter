@@ -73,3 +73,44 @@ def test_load_map_with_missing_layers_raises_validation_error(tmp_path: Path) ->
 
     with pytest.raises(ValidationError):
         load_map(arquivo)
+
+
+def test_create_map_initializes_collision_matrix_and_default_depths() -> None:
+    mapa = create_map(
+        map_id="mapa_profundidade",
+        nome="Mapa Profundidade",
+        largura=6,
+        altura=4,
+    )
+
+    assert "colisao" in mapa
+    assert len(mapa["colisao"]) == 4
+    assert all(len(linha) == 6 for linha in mapa["colisao"])
+    assert all(valor == 0 for linha in mapa["colisao"] for valor in linha)
+
+    profundidades = [camada["posicao_vertical"] for camada in mapa["camadas"]]
+    assert profundidades == [
+        "abaixo_jogador",
+        "abaixo_jogador",
+        "mesma_altura",
+        "acima_jogador",
+        "acima_jogador",
+    ]
+
+
+def test_load_legacy_map_without_collision_and_without_mesma_altura(tmp_path: Path) -> None:
+    mapa_legado = create_map(
+        map_id="legado_001",
+        nome="Mapa Legado",
+        largura=4,
+        altura=3,
+    )
+    mapa_legado.pop("colisao")
+    mapa_legado["camadas"][2]["posicao_vertical"] = "abaixo_jogador"
+
+    arquivo = tmp_path / "legado.json"
+    arquivo.write_text(json.dumps(mapa_legado, ensure_ascii=False), encoding="utf-8")
+
+    recarregado = load_map(arquivo)
+    assert "colisao" not in recarregado
+    assert recarregado["camadas"][2]["posicao_vertical"] == "abaixo_jogador"

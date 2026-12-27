@@ -3,7 +3,15 @@
 ## Requirements
 
 ### Requirement: Persistência de mapa com 5 camadas
-O sistema MUST criar, salvar e carregar mapas em UTF-8 contendo exatamente 5 camadas. O sistema MUST rejeitar arquivos fora do schema com erro explícito.
+O sistema MUST criar, salvar e carregar mapas em UTF-8 contendo exatamente 5 camadas, adotando em novos mapas o padrão de profundidade: 2 camadas `abaixo_jogador`, 1 camada `mesma_altura` e 2 camadas `acima_jogador`. O sistema MUST rejeitar arquivos fora do schema com erro explícito.
+
+#### Scenario: Profundidade padrão em novos mapas
+- **WHEN** um novo mapa é criado em `core/map_data.py`
+- **THEN** as camadas 0 e 1 têm `posicao_vertical = "abaixo_jogador"`, a camada 2 tem `"mesma_altura"` e as camadas 3 e 4 têm `"acima_jogador"`
+
+#### Scenario: Compatibilidade retroativa de profundidade
+- **WHEN** um mapa existente contendo apenas `"abaixo_jogador"` e `"acima_jogador"` e sem `colisao` é validado
+- **THEN** o mapa continua sendo aceito por `schemas/map.schema.json`
 
 #### Scenario: Gravar e recarregar mapa válido
 - **WHEN** um mapa de 20 por 15 tiles recebe valores nas camadas 0 e 4 e é salvo em disco
@@ -38,3 +46,14 @@ O sistema MUST fornecer uma função em `core/map_data.py` para redimensionar um
 #### Scenario: Dimensões inválidas no redimensionamento
 - **WHEN** a função de redimensionamento recebe `largura < 1`, `altura < 1` ou tipo não inteiro
 - **THEN** o sistema levanta `ValueError` sem retornar um mapa inválido
+
+### Requirement: Camada dedicada de colisão no mapa
+O sistema MUST suportar a propriedade opcional `colisao` no contrato de mapa (`schemas/map.schema.json`) como matriz 2D `altura x largura` de inteiros `0` (passável) e `1` (bloqueado), mantendo compatibilidade retroativa com mapas antigos sem o campo.
+
+#### Scenario: Criação de mapa com matriz de colisão inicial
+- **WHEN** um novo mapa é criado em `core/map_data.py`
+- **THEN** o mapa contém a matriz `colisao` de dimensões `altura x largura` preenchida com `0` e passa na validação de `schemas/map.schema.json`
+
+#### Scenario: Redimensionamento preserva a matriz de colisão
+- **WHEN** um mapa com células bloqueadas em `colisao` é redimensionado para dimensões maiores ou menores via `resize_map`
+- **THEN** as células na região comum são preservadas, novas células recebem `0` ao expandir, excedentes são recortados ao reduzir e o mapa permanece válido no schema

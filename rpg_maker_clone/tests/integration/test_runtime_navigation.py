@@ -10,7 +10,12 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 import pygame
 import pytest
 
-from runtime.collision import AABB, combine_obstacles, move_with_collision
+from runtime.collision import (
+    AABB,
+    collision_matrix_to_obstacles,
+    combine_obstacles,
+    move_with_collision,
+)
 from runtime.loop import FixedTimestepLoop
 from runtime.movement import MovementState, apply_movement, direction_from_keys
 from runtime.renderer import LayeredRenderer, RenderLayer
@@ -188,3 +193,76 @@ def test_renderer_layer_ordering_visibility_and_opacity() -> None:
     )
 
     assert draw_order == ["chao", "jogador", "copa", "topo"]
+
+
+def test_collision_matrix_blocks_one_and_allows_zero() -> None:
+    """WHEN jogador avança contra célula 1 em colisao, THEN para; sobre 0, THEN avança."""
+    map_data = {
+        "tamanho_tile": 32,
+        "colisao": [
+            [0, 0, 1],
+            [0, 0, 0],
+        ],
+    }
+    obstacles = combine_obstacles(
+        collision_matrix_obstacles=collision_matrix_to_obstacles(map_data)
+    )
+    assert len(obstacles) == 1
+
+    # Linha 0: célula (2, 0) é 1 -> bloqueia em x = 64 - 32 = 32
+    player_blocked = MovementState(x=0.0, y=0.0)
+    move_with_collision(
+        player_blocked,
+        width=32.0,
+        height=32.0,
+        dir_x=1.0,
+        dir_y=0.0,
+        speed=200.0,
+        dt=1.0,
+        obstacles=obstacles,
+    )
+    assert math.isclose(player_blocked.x + 32.0, 64.0, abs_tol=1e-9)
+
+    # Linha 1: todas as células são 0 -> movimento livre
+    player_free = MovementState(x=0.0, y=32.0)
+    move_with_collision(
+        player_free,
+        width=32.0,
+        height=32.0,
+        dir_x=1.0,
+        dir_y=0.0,
+        speed=100.0,
+        dt=1.0,
+        obstacles=obstacles,
+    )
+    assert math.isclose(player_free.x, 100.0, abs_tol=1e-9)
+
+
+def test_renderer_orders_below_same_height_player_and_above() -> None:
+    """WHEN há camadas abaixo, mesma_altura e acima, THEN respeita os três grupos."""
+    renderer = LayeredRenderer()
+    target = pygame.Surface((64, 64), pygame.SRCALPHA)
+    blank = pygame.Surface((64, 64), pygame.SRCALPHA)
+
+    layers = [
+        RenderLayer(name="telhado", order=4, group="acima_jogador", surface=blank),
+        RenderLayer(name="chao", order=0, group="abaixo_jogador", surface=blank),
+        RenderLayer(name="objetos_mesma_altura", order=2, group="mesma_altura", surface=blank),
+        RenderLayer(name="terreno", order=1, group="abaixo_jogador", surface=blank),
+        RenderLayer(name="copa", order=3, group="acima_jogador", surface=blank),
+    ]
+
+    draw_order = renderer.render_frame(
+        target,
+        layers,
+        draw_player=lambda surf: None,
+    )
+
+    assert draw_order == [
+        "chao",
+        "terreno",
+        "objetos_mesma_altura",
+        "jogador",
+        "copa",
+        "telhado",
+    ]

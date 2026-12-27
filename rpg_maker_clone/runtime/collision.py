@@ -50,9 +50,33 @@ class AABB:
 def combine_obstacles(
     solid_tiles: Iterable[AABB] = (),
     blocking_events: Iterable[AABB] = (),
+    collision_matrix_obstacles: Iterable[AABB] = (),
 ) -> list[AABB]:
-    """Combina tiles sólidos e eventos bloqueantes em uma única lista de obstáculos."""
-    return [*solid_tiles, *blocking_events]
+    """Combina tiles sólidos, eventos bloqueantes e células de `colisao`."""
+    return [*solid_tiles, *blocking_events, *collision_matrix_obstacles]
+
+
+def collision_matrix_to_obstacles(map_data: dict[str, object]) -> list[AABB]:
+    """Converte a matriz opcional `map_data['colisao']` em caixas AABB bloqueantes."""
+    matrix = map_data.get("colisao")
+    if not isinstance(matrix, list):
+        return []
+    tile_size = float(map_data.get("tamanho_tile", 32))  # type: ignore[arg-type]
+    obstacles: list[AABB] = []
+    for y, row in enumerate(matrix):
+        if not isinstance(row, list):
+            continue
+        for x, cell in enumerate(row):
+            if cell == 1:
+                obstacles.append(
+                    AABB(
+                        x=x * tile_size,
+                        y=y * tile_size,
+                        width=tile_size,
+                        height=tile_size,
+                    )
+                )
+    return obstacles
 
 
 def _resolve_axis_x(

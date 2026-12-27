@@ -70,6 +70,7 @@
             "type": "string",
             "enum": [
               "abaixo_jogador",
+              "mesma_altura",
               "acima_jogador"
             ]
           },
@@ -101,6 +102,19 @@
       "type": "array",
       "items": {
         "type": "object"
+      }
+    },
+    "colisao": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ]
+        }
       }
     }
   }

@@ -343,3 +343,93 @@ def apply_triangle(
         filled=filled,
         history=history,
     )
+
+
+def copy_region(
+    map_data: dict[str, Any],
+    x0: int,
+    y0: int,
+    x1: int,
+    y1: int,
+    layer_indices: Sequence[int] | None = None,
+) -> dict[str, Any]:
+    """Recorta uma região retangular de uma ou mais camadas do mapa."""
+    layers = map_data["camadas"]
+    height = int(map_data.get("altura", 0))
+    width = int(map_data.get("largura", 0))
+    if height == 0 and layers:
+        height = len(layers[0]["dados"])
+    if width == 0 and layers and height > 0:
+        width = len(layers[0]["dados"][0])
+
+    min_x, max_x = sorted((x0, x1))
+    min_y, max_y = sorted((y0, y1))
+
+    clamped_min_x = max(0, min_x)
+    clamped_max_x = min(width - 1, max_x)
+    clamped_min_y = max(0, min_y)
+    clamped_max_y = min(height - 1, max_y)
+
+    if clamped_min_x > clamped_max_x or clamped_min_y > clamped_max_y:
+        return {"width": 0, "height": 0, "layers": {}}
+
+    selected_layers = (
+        list(range(len(layers))) if layer_indices is None else list(layer_indices)
+    )
+    copied_layers: dict[int, list[list[int]]] = {}
+    for layer_idx in selected_layers:
+        if not (0 <= layer_idx < len(layers)):
+            raise IndexError(f"Índice de camada inválido: {layer_idx}")
+        grid = layers[layer_idx]["dados"]
+        copied_layers[layer_idx] = [
+            [grid[y][x] for x in range(clamped_min_x, clamped_max_x + 1)]
+            for y in range(clamped_min_y, clamped_max_y + 1)
+        ]
+
+    return {
+        "width": clamped_max_x - clamped_min_x + 1,
+        "height": clamped_max_y - clamped_min_y + 1,
+        "layers": copied_layers,
+    }
+
+
+def paste_region(
+    map_data: dict[str, Any],
+    region: dict[str, Any],
+    dest_x: int,
+    dest_y: int,
+    locked_layers: set[int] | None = None,
+    history: UndoRedoStack | None = None,
+) -> list[CellChange]:
+    """Cola uma região copiada em múltiplas camadas como uma única operação de histórico."""
+    region_layers: dict[int, list[list[int]]] = region.get("layers", {})
+    if not region_layers:
+        return []
+
+    layers = map_data["camadas"]
+    locked = locked_layers or set()
+    changes: list[CellChange] = []
+
+    for layer_idx, rows in region_layers.items():
+        if layer_idx in locked or not (0 <= layer_idx < len(layers)):
+            continue
+        grid = layers[layer_idx]["dados"]
+        height = len(grid)
+        width = len(grid[0]) if height else 0
+
+        for dy, row in enumerate(rows):
+            ty = dest_y + dy
+            if not (0 <= ty < height):
+                continue
+            for dx, new_val in enumerate(row):
+                tx = dest_x + dx
+                if not (0 <= tx < width):
+                    continue
+                old_val = grid[ty][tx]
+                if old_val != new_val:
+                    grid[ty][tx] = new_val
+                    changes.append(CellChange(layer_idx, tx, ty, old_val, new_val))
+
+    if history is not None:
+        history.push(changes)
+    return changes

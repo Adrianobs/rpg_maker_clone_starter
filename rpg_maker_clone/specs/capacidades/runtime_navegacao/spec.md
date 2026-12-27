@@ -17,7 +17,15 @@ O sistema MUST movimentar o jogador em 8 direções usando coordenadas em ponto 
 - **THEN** a distância euclidiana percorrida no movimento diagonal coincide com a distância do movimento ortogonal (dentro de tolerância numérica de ponto flutuante)
 
 ### Requirement: Colisão contínua por caixa delimitadora
-O sistema MUST detectar e bloquear movimento por caixa delimitadora (`AABB`) contra tiles sólidos e eventos bloqueantes, sem atravessar obstáculos.
+O sistema MUST detectar e bloquear movimento por caixa delimitadora (`AABB`) contra células marcadas como bloqueadas (`1`) na matriz `colisao` do mapa (quando presente), além de tiles sólidos e eventos bloqueantes, sem exibir overlay de colisão durante o jogo.
+
+#### Scenario: Bloqueio por célula marcada em colisao
+- **WHEN** o jogador se move em direção a uma célula marcada com `1` em `map_data["colisao"]`
+- **THEN** a posição final do jogador para no limite da caixa delimitadora da célula, sem atravessá-la
+
+#### Scenario: Liberação por célula passável em colisao
+- **WHEN** o jogador se move sobre uma célula marcada com `0` em `map_data["colisao"]`
+- **THEN** o movimento prossegue livremente sem bloqueio
 
 #### Scenario: Bloqueio por tile sólido
 - **WHEN** o jogador se move em direção a um tile sólido com velocidade suficiente para alcançá-lo
@@ -28,7 +36,11 @@ O sistema MUST detectar e bloquear movimento por caixa delimitadora (`AABB`) con
 - **THEN** a posição final do jogador para no limite da caixa delimitadora do evento
 
 ### Requirement: Ordenação vertical das 5 camadas
-O sistema MUST renderizar as 5 camadas do mapa respeitando os grupos `abaixo_jogador` (antes do jogador) e `acima_jogador` (depois do jogador).
+O sistema MUST renderizar as 5 camadas respeitando a ordem: `abaixo_jogador` antes do jogador, `mesma_altura` na mesma etapa do jogador/eventos e `acima_jogador` depois do jogador.
+
+#### Scenario: Ordem de desenho com camada mesma_altura
+- **WHEN** o renderizador desenha um mapa contendo camadas `abaixo_jogador`, `mesma_altura` e `acima_jogador`
+- **THEN** a ordem de renderização respeita os três grupos de profundidade sem exibir o overlay de colisão
 
 #### Scenario: Ordem de desenho das camadas
 - **WHEN** o renderizador desenha um quadro com mapa de 5 camadas e o jogador
