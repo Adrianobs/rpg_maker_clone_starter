@@ -3,7 +3,19 @@
 ## Requirements
 
 ### Requirement: Persistência de mapa com 5 camadas
-O sistema MUST criar, salvar e carregar mapas em UTF-8 contendo exatamente 5 camadas, adotando em novos mapas o `tileset_id` padrão `"tileset_padrao"` e o padrão de profundidade: 2 camadas `abaixo_jogador`, 1 camada `mesma_altura` e 2 camadas `acima_jogador`. O sistema MUST rejeitar arquivos fora do schema com erro explícito.
+O sistema MUST criar, salvar e carregar mapas em UTF-8 com `tamanho_tile = 64` por padrão (mantendo compatibilidade retroativa no schema para `16`, `32`, `48` e `64`), contendo exatamente 5 camadas, adotando em novos mapas o `tileset_id` padrão `"tileset_padrao"`, mantendo `DEFAULT_LAYER_SPECS` consolidado como fonte única de verdade em `core/map_data.py`, centralizando a resolução de caminhos relativos de PNG (`tileset_path`, `autotile_path`, `tileset_id`) em `core/tileset.py` utilizando `pathlib.Path`, e adotando o padrão de profundidade: 2 camadas `abaixo_jogador`, 1 camada `mesma_altura` e 2 camadas `acima_jogador`. O sistema MUST rejeitar arquivos fora do schema com erro explícito.
+
+#### Scenario: Resolução consistente de caminhos relativos de PNG
+- **WHEN** um caminho relativo ou absoluto de tileset/autotile PNG é resolvido via `core/tileset.py`
+- **THEN** o caminho retornado é um `pathlib.Path` consistente reutilizável igualmente por `editor/` e `runtime/`
+
+#### Scenario: Novo mapa usa tamanho_tile 64 por padrão
+- **WHEN** um novo mapa é criado em `core/map_data.py` sem especificar `tamanho_tile`
+- **THEN** o mapa retornado possui `tamanho_tile == 64` e é válido em `schemas/map.schema.json`
+
+#### Scenario: Compatibilidade retroativa com mapas legados
+- **WHEN** um mapa legado com `tamanho_tile == 32` (ou `16`/`48`) é validado
+- **THEN** o mapa continua sendo aceito por `schemas/map.schema.json`
 
 #### Scenario: Profundidade padrão em novos mapas
 - **WHEN** um novo mapa é criado em `core/map_data.py`
@@ -63,11 +75,19 @@ O sistema MUST suportar a propriedade opcional `colisao` no contrato de mapa (`s
 - **THEN** as células na região comum preservam seus códigos exatos, novas células recebem `0` ao expandir, excedentes são recortados ao reduzir e o mapa permanece válido no schema
 
 ### Requirement: Codificação e decodificação de colisão direcional
-O sistema MUST fornecer em `core/collision.py` constantes e funções puras para codificar, decodificar e consultar bloqueios direcionais (`cima`, `baixo`, `esquerda`, `direita`) e níveis (`LVL 0`, `LVL 1`, `LVL BLK`).
+O sistema MUST fornecer em `core/collision.py` constantes e funções puras para codificar, decodificar, consultar bloqueios direcionais (`cima`, `baixo`, `esquerda`, `direita`), níveis (`LVL 0`, `LVL 1`, `LVL BLK`) e identificar se uma célula de colisão é passável para spawn (aceitando `0`, `LVL 0` e células direcionais não totalmente bloqueadas, e rejeitando `1` e `LVL BLK`).
 
 #### Scenario: Consultar bloqueio em direção específica
 - **WHEN** uma célula possui o código `FLAG_DIRECTIONAL | BLOCK_UP`
 - **THEN** `is_direction_blocked` retorna `True` para `cima` e `False` para `baixo`, `esquerda` e `direita`
+
+#### Scenario: Identificação de célula passável para spawn
+- **WHEN** uma célula contém `0`, `LVL 0` ou um código direcional parcial (ex.: `FLAG_DIRECTIONAL | BLOCK_UP`)
+- **THEN** a função pura de verificação de passabilidade em `core/collision.py` retorna `True`
+
+#### Scenario: Rejeição de célula bloqueada total para spawn
+- **WHEN** uma célula contém `1` (bloqueio total legado) ou `LVL BLK`
+- **THEN** a função pura de verificação de passabilidade em `core/collision.py` retorna `False`
 
 ### Requirement: Metadados de tileset e autotile por mapa
 O sistema MUST permitir associar opcionalmente `tileset_path`, `autotile_id`, `autotile_path` e `parent_id` a cada mapa em `schemas/map.schema.json` e `core/map_data.py`, mantendo compatibilidade retroativa com mapas antigos que contenham apenas `tileset_id`.
@@ -90,3 +110,18 @@ O sistema MUST persistir a relação macro/micro região (mapas filhos dentro de
 #### Scenario: Impedir remoção do único mapa do projeto
 - **WHEN** o usuário tenta remover o único mapa existente em `core/project_data.py`
 - **THEN** o sistema levanta `ValueError` e mantém o mapa intacto
+
+### Requirement: Endereçamento e bitmask de autotile isolado por terreno
+O sistema MUST separar estritamente os índices de autotile (`tile_id >= AUTOTILE_ID_BASE`) dos tiles comuns (`0 <= tile_id < AUTOTILE_ID_BASE`) e calcular o bitmask cardinal (`0..15`) considerando exclusivamente vizinhos pertencentes ao mesmo bloco vertical de terreno (`terrain_index`), sem conectar terrenos diferentes nem tiles comuns. Tiles comuns na faixa `0..31` MUST NOT acionar fallback para a faixa legada `TERRAIN_BASE_TILE_IDS` durante pintura em modo autotile.
+
+#### Scenario: Tile comum 0..31 não cai na faixa legada de autotile
+- **WHEN** o modo de autotile está ativo e o `tile_id` selecionado está na faixa de tiles comuns (`0 <= tile_id < AUTOTILE_ID_BASE`, incluindo `0..31`)
+- **THEN** o sistema não converte o tile para `TERRAIN_BASE_TILE_IDS`, não recalcula bitmask sobre vizinhos comuns e mantém o `tile_id` comum intacto
+
+#### Scenario: Cálculo de bitmask não mistura terrenos diferentes
+- **WHEN** uma célula do terreno `grama` (`terrain_index = 0`) está adjacente a uma célula do terreno `agua` (`terrain_index = 1`) ou a um tile comum
+- **THEN** os bits correspondentes a esses vizinhos permanecem `0` e apenas vizinhos do terreno `grama` ativam bits de conexão
+
+#### Scenario: Endereçamento em folha de autotile infinita na vertical
+- **WHEN** um tile pertence ao terreno `terrain_index = k` (para qualquer `k >= 0`) e variante `mask` em `0..15`
+- **THEN** o recorte mapeia para `col = mask % 4` e `row = k * 4 + (mask // 4)` sem limite máximo de blocos verticais

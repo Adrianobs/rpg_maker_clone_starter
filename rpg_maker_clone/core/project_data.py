@@ -12,6 +12,7 @@ from jsonschema import Draft202012Validator
 DEFAULT_PROJECT_SCHEMA_PATH = (
     Path(__file__).resolve().parent.parent / "schemas" / "project.schema.json"
 )
+DEFAULT_TILE_SIZE = 64
 
 
 def load_project_schema(schema_path: Path = DEFAULT_PROJECT_SCHEMA_PATH) -> dict[str, Any]:
@@ -34,7 +35,7 @@ def create_project(
     nome: str,
     mapa_inicial: str,
     versao: str = "1.0.0",
-    tamanho_tile_padrao: int = 32,
+    tamanho_tile_padrao: int = DEFAULT_TILE_SIZE,
     mapas: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Cria um dicionário de projeto válido."""

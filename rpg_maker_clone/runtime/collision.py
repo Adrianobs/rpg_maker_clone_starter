@@ -11,6 +11,7 @@ from core.collision import (
     is_full_block,
     normalize_collision_code,
 )
+from core.map_data import DEFAULT_TILE_SIZE
 from runtime.movement import MovementState, normalize_vector
 
 
@@ -70,7 +71,7 @@ def collision_matrix_to_obstacles(map_data: dict[str, object]) -> list[AABB]:
     matrix = map_data.get("colisao")
     if not isinstance(matrix, list):
         return []
-    tile_size = float(map_data.get("tamanho_tile", 32))  # type: ignore[arg-type]
+    tile_size = float(map_data.get("tamanho_tile", DEFAULT_TILE_SIZE))  # type: ignore[arg-type]
     obstacles: list[AABB] = []
     for y, row in enumerate(matrix):
         if not isinstance(row, list):
@@ -113,7 +114,7 @@ def is_directional_move_blocked(
     matrix = map_data.get("colisao")
     if not isinstance(matrix, list):
         return False
-    tile_size = float(map_data.get("tamanho_tile", 32))  # type: ignore[arg-type]
+    tile_size = float(map_data.get("tamanho_tile", DEFAULT_TILE_SIZE))  # type: ignore[arg-type]
     if tile_size <= 0:
         return False
 

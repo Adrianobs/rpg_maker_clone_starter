@@ -72,8 +72,12 @@ def test_apply_autotile_brush_updates_neighbors_and_supports_undo() -> None:
     map_data = _make_map(4, 4)
     history = UndoRedoStack()
 
-    apply_autotile_brush(map_data, 0, 1, 1, TERRAIN_BASE_TILE_IDS["estrada"], history=history)
-    apply_autotile_brush(map_data, 0, 2, 1, TERRAIN_BASE_TILE_IDS["estrada"], history=history)
+    apply_autotile_brush(
+        map_data, 0, 1, 1, TERRAIN_BASE_TILE_IDS["estrada"], history=history, allow_legacy=True
+    )
+    apply_autotile_brush(
+        map_data, 0, 2, 1, TERRAIN_BASE_TILE_IDS["estrada"], history=history, allow_legacy=True
+    )
 
     grid = map_data["camadas"][0]["dados"]
     assert grid[1][1] == select_autotile_id("estrada", BIT_EAST)

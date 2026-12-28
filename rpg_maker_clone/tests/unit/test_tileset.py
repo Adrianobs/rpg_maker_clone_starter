@@ -7,8 +7,11 @@ from pathlib import Path
 import pytest
 
 from core.tileset import (
+    DEFAULT_AUTOTILE_PATH,
     DEFAULT_TILESET_ID,
     get_tile_rect,
+    resolve_map_autotile_path,
+    resolve_map_tileset_path,
     resolve_tileset_path,
     validate_tileset_dimensions,
 )
@@ -57,3 +60,35 @@ def test_resolve_tileset_path_padrao_e_customizado(tmp_path: Path) -> None:
     assert resolve_tileset_path(None) == Path("assets") / "tilesets" / f"{DEFAULT_TILESET_ID}.png"
     assert resolve_tileset_path("mapa_vila", base_dir=tmp_path) == tmp_path / "mapa_vila.png"
     assert resolve_tileset_path("mapa_vila.png", base_dir=tmp_path) == tmp_path / "mapa_vila.png"
+
+
+def test_resolve_map_tileset_and_autotile_paths_relative_and_absolute(tmp_path: Path) -> None:
+    local_ts = tmp_path / "custom_ts.png"
+    local_ts.write_bytes(b"png")
+    local_at = tmp_path / "custom_at.png"
+    local_at.write_bytes(b"png")
+
+    # Caminho relativo resolvido via map_dir
+    map_rel = {
+        "tileset_id": DEFAULT_TILESET_ID,
+        "tileset_path": "custom_ts.png",
+        "autotile_path": "custom_at.png",
+    }
+    assert resolve_map_tileset_path(map_rel, map_dir=tmp_path) == local_ts
+    assert resolve_map_autotile_path(map_rel, map_dir=tmp_path) == local_at
+
+    # Caminho absoluto preservado
+    map_abs = {
+        "tileset_id": DEFAULT_TILESET_ID,
+        "tileset_path": str(local_ts),
+        "autotile_path": str(local_at),
+    }
+    assert resolve_map_tileset_path(map_abs) == local_ts
+    assert resolve_map_autotile_path(map_abs) == local_at
+
+    # Fallback para padrão quando ausentes
+    map_default = {"tileset_id": DEFAULT_TILESET_ID}
+    assert resolve_map_tileset_path(map_default) == (
+        Path("assets") / "tilesets" / f"{DEFAULT_TILESET_ID}.png"
+    )
+    assert resolve_map_autotile_path(map_default) == DEFAULT_AUTOTILE_PATH

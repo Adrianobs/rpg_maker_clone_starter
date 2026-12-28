@@ -87,9 +87,20 @@ Registro de próximas mudanças planejadas em formato flexível (intenção e es
 
 ---
 
-## 12. 018-padrao-64x64-autotile-infinito-e-assets
+## 12. 018-padrao-64x64-autotile-infinito-e-assets (Concluído)
 - **Tipo / Capacidades:** `MODIFIED` em `core_dados` + `editor_interface` + `runtime_navegacao` + `schemas/` + `assets/`
 - **Padronização para 64×64:** Adaptar o projeto inteiro (`tamanho_tile_padrao`, criação de mapas, canvas do editor, paleta de tileset, minimapa, runtime e script gerador de assets) para operar com tiles de **64×64 pixels** como padrão.
 - **Folha de autotile infinita na vertical e correção da lógica:** Separar os autotiles dos tiles comuns em uma **folha de autotile própria**, seguindo a mesma lógica do tileset (largura horizontal fixa e altura dinâmica/infinita na vertical para empilhar quantos conjuntos de terreno quiser). Corrigir a lógica de autotile no editor/runtime para aplicar bitmask/bordas apenas dentro do bloco do mesmo terreno selecionado (sem puxar tiles vizinhos de outros tipos ao desenhar linhas ou retângulos).
 - **PNG RGBA com transparência real:** Garantir que todos os tilesets e folhas de autotile com elementos de sobreposição (árvores, arbustos, montanhas, cercas, telhados, decorações) sejam salvos em PNG com canal alfa (transparência real) e renderizados respeitando a transparência tanto no editor quanto no runtime.
 - **Gerador de tilesets e autotiles 64×64 detalhado:** Atualizar o script gerador para produzir assets de teste mais detalhados em 64×64 (com sombreamento, textura, bordas orgânicas e transparência RGBA), gerando ao menos um tileset temático (pisos variados, muros, telhados, árvores, montanhas e decorações com fundo transparente) e uma folha de autotile dedicada (blocos completos de grama, água com borda orgânica, estrada de terra e parede/telhado).
+
+---
+
+## 13. 019-estabilizacao-sincronizacao-e-runtime (Concluído)
+- **Tipo / Capacidades:** `MODIFIED` em `editor_interface` + `runtime_navegacao` + `core_dados`
+- **Sincronização de estado do mapa ativo:** Garantir que `self.maps[self.active_map_id]` nunca fique dessincronizado de `canvas.map_data` (evitando perda de edições ao abrir `configure_map`), isolar/limpar `canvas.history` em `switch_active_map()` e invocar `event_inspector.flush_pending_edits()` antes de trocar/redimensionar/reconfigurar mapas.
+- **Preservação de `tileset_path` e `autotile_path`:** Não sobrescrever `tileset_path` temático ao sair do modo Editar Colisão, em `_reload_tileset_if_needed()` (undo/redo) ou em `load_tileset_file()`.
+- **Limpeza de seleção de evento:** Limpar `canvas.selected_event_cell` ao trocar de camada ou sair do Modo Eventos, evitando deleção de evento oculto via tecla `Delete`.
+- **Colisão direcional real no runtime:** Conectar `move_with_map_collision` em `runtime/__main__.py` e atualizar `_find_spawn_position` para aceitar células passáveis (`0`, `LVL_0` / direcionais), não apenas `== 0`.
+- **Segurança no autotile legado:** Evitar que `Autotile` ligado com tile comum `0..31` selecionado caia na faixa legada `TERRAIN_BASE_TILE_IDS` e corrompa o tileset comum.
+- **Limpeza de dívida técnica:** Remover ações/diálogos legados redundantes se não forem mais necessários (ou unificar com `MapConfigDialog`) e consolidar duplicações de `DEFAULT_LAYER_SPECS` e resolução de caminhos relativos de PNG.

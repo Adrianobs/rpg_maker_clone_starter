@@ -151,3 +151,43 @@ def test_default_editor_window_resize_syncs_canvas_minimap_events_and_undo_redo(
 
     qtbot.keyClick(canvas, Qt.Key.Key_Y, Qt.KeyboardModifier.ControlModifier)
     assert (canvas.map_data["largura"], canvas.map_data["altura"]) == (6, 5)
+
+
+def test_unified_map_config_dialog_flushes_event_and_syncs_all_panels(
+    qtbot: QtBot,
+    monkeypatch,
+) -> None:
+    """Fluxo unificado via MapConfigDialog faz flush do EventInspector e sincroniza todos os painéis."""
+    window = EditorMainWindow()
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+
+    canvas = window.canvas
+    ts = canvas.tile_size
+    window.event_mode_action.setChecked(True)
+    qtbot.mouseDClick(
+        canvas,
+        Qt.MouseButton.LeftButton,
+        pos=QPoint(1 * ts + ts // 2, 1 * ts + ts // 2),
+    )
+    window.event_inspector.sprite_input.setFocus()
+    window.event_inspector.sprite_input.setText("assets/sprites/guarda.png")
+
+    def fake_exec(self: ResizeMapDialog) -> int:
+        self.name_edit.setText("Mapa Unificado")
+        self.width_spin.setValue(10)
+        self.height_spin.setValue(8)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ResizeMapDialog, "exec", fake_exec)
+    window.configure_map_action.trigger()
+
+    assert window.maps[window.active_map_id] is canvas.map_data
+    assert window.minimap.map_data is canvas.map_data
+    assert (canvas.map_data["largura"], canvas.map_data["altura"]) == (10, 8)
+    assert canvas.map_data["nome"] == "Mapa Unificado"
+    assert canvas.events[(1, 1)]["sprite"] == "assets/sprites/guarda.png"
+    assert len(window.layer_panel.layers) == len(canvas.map_data["camadas"])
+    assert window.event_inspector.pos_x_spin.maximum() == 9
+    assert window.event_inspector.pos_y_spin.maximum() == 7

@@ -16,29 +16,31 @@ from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
     QDialog,
-    QDialogButtonBox,
     QFileDialog,
-    QFormLayout,
     QLabel,
     QLineEdit,
     QMainWindow,
     QMenu,
     QScrollArea,
-    QSpinBox,
     QSplitter,
     QToolBar,
     QVBoxLayout,
     QWidget,
 )
 
-from core.map_data import create_map, resize_map, save_map
+from core.autotile import get_terrain_index, is_autotile_id, make_autotile_id
+from core.map_data import DEFAULT_TILE_SIZE, create_map, resize_map, save_map
 from core.project_data import (
     add_map_node,
     create_project,
     remove_map_node,
     update_map_node,
 )
-from core.tileset import resolve_tileset_path
+from core.tileset import (
+    DEFAULT_TILESET_ID,
+    resolve_map_autotile_path,
+    resolve_map_tileset_path,
+)
 from core.variables import VariableStore
 from editor.collapsible_section import CollapsibleSection
 from editor.collision_palette import CollisionPalette
@@ -49,7 +51,7 @@ from editor.map_canvas import MapCanvas
 from editor.map_config_dialog import MapConfigDialog
 from editor.map_tree_panel import MapTreePanel
 from editor.minimap import MinimapWidget
-from editor.tileset_palette import TilesetPalette
+from editor.tileset_palette import AutotilePalette, TilesetPalette
 from editor.variables_dialog import VariablesDialog
 
 TOOL_LABELS: tuple[tuple[str, str], ...] = (
@@ -63,49 +65,8 @@ TOOL_LABELS: tuple[tuple[str, str], ...] = (
     ("select", "Seleção"),
 )
 
-
-class ResizeMapDialog(QDialog):
-    """Diálogo para informar nova largura e altura do mapa ativo."""
-
-    def __init__(
-        self,
-        current_width: int,
-        current_height: int,
-        parent: QWidget | None = None,
-    ) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Redimensionar Mapa")
-
-        layout = QVBoxLayout(self)
-        form = QFormLayout()
-
-        self.width_spin = QSpinBox(self)
-        self.width_spin.setRange(1, 1000)
-        self.width_spin.setValue(max(1, current_width))
-
-        self.height_spin = QSpinBox(self)
-        self.height_spin.setRange(1, 1000)
-        self.height_spin.setValue(max(1, current_height))
-
-        form.addRow("Largura:", self.width_spin)
-        form.addRow("Altura:", self.height_spin)
-        layout.addLayout(form)
-
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
-            parent=self,
-        )
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
-
-    def selected_width(self) -> int:
-        """Retorna a largura informada no diálogo."""
-        return int(self.width_spin.value())
-
-    def selected_height(self) -> int:
-        """Retorna a altura informada no diálogo."""
-        return int(self.height_spin.value())
+# Alias de compatibilidade consolidado em MapConfigDialog
+ResizeMapDialog = MapConfigDialog
 
 
 class EditorMainWindow(QMainWindow):
@@ -136,27 +97,39 @@ class EditorMainWindow(QMainWindow):
         self.layer_panel.opacity_changed.connect(self._on_layer_opacity_changed)
         self.layer_panel.lock_changed.connect(self._on_layer_lock_changed)
 
-        # Paleta de tileset (barra lateral esquerda)
+        # Paleta de tileset e autotile (barra lateral esquerda)
         self.palette_panel = QWidget()
         palette_layout = QVBoxLayout(self.palette_panel)
         palette_layout.setContentsMargins(6, 6, 6, 6)
-        tileset_path = resolve_tileset_path(self.canvas.map_data.get("tileset_id"))
+        tileset_path = self._resolve_tileset_path_for_map(self.canvas.map_data)
+        autotile_path = self._resolve_autotile_path_for_map(self.canvas.map_data)
         self.tileset_palette = TilesetPalette(
             tile_size=self.canvas.tile_size,
             tileset_path=tileset_path,
+            parent=self.palette_panel,
         )
         self.tileset_palette.tile_selected.connect(self.canvas.set_active_tile_id)
-        self.canvas.tile_picked.connect(self.tileset_palette.select_tile)
+        self.autotile_palette = AutotilePalette(
+            tile_size=self.canvas.tile_size,
+            autotile_path=autotile_path,
+            parent=self.palette_panel,
+        )
+        self.autotile_palette.tile_selected.connect(self.canvas.set_active_tile_id)
+        self.canvas.tile_picked.connect(self._on_canvas_tile_picked)
         self.canvas.set_tileset_path(tileset_path)
+        self.canvas.set_autotile_path(autotile_path)
+        self._applied_tileset_key: tuple[object, ...] | None = self._tileset_key_for_map(
+            self.canvas.map_data
+        )
         self.canvas.set_active_tile_id(self.tileset_palette.selected_tile_id)
         self.collision_palette = CollisionPalette(parent=self.palette_panel)
         self.collision_palette.collision_code_selected.connect(
             self.canvas.set_active_collision_code
         )
-        self.collision_palette.setVisible(self.canvas.collision_mode)
-        self.tileset_palette.setVisible(not self.canvas.collision_mode)
         palette_layout.addWidget(self.tileset_palette)
+        palette_layout.addWidget(self.autotile_palette)
         palette_layout.addWidget(self.collision_palette)
+        self._sync_palette_visibility()
         self.palette_panel.setMinimumWidth(180)
 
         # Árvore de Mapas (barra lateral esquerda)
@@ -171,7 +144,7 @@ class EditorMainWindow(QMainWindow):
         self.project_data: dict[str, Any] = create_project(
             nome="Projeto RPG",
             mapa_inicial=initial_id,
-            tamanho_tile_padrao=int(initial_map.get("tamanho_tile", 32)),
+            tamanho_tile_padrao=int(initial_map.get("tamanho_tile", DEFAULT_TILE_SIZE)),
             mapas=[
                 {
                     "id": initial_id,
@@ -260,6 +233,7 @@ class EditorMainWindow(QMainWindow):
         self.canvas.tool_changed.connect(self._update_inspector)
         self.canvas.event_mode_changed.connect(self._on_event_mode_changed)
         self.canvas.collision_mode_changed.connect(self._on_collision_mode_changed)
+        self.canvas.autotile_changed.connect(self._on_autotile_mode_changed)
         self.canvas.event_selected.connect(self._on_canvas_event_selected)
         self.canvas.event_selection_cleared.connect(self._on_canvas_event_selection_cleared)
         self.canvas.event_context_menu_requested.connect(self._open_event_context_menu)
@@ -283,6 +257,8 @@ class EditorMainWindow(QMainWindow):
             self.map_tree_panel.tree,
             self.tileset_palette,
             self.tileset_palette.grid,
+            self.autotile_palette,
+            self.autotile_palette.grid,
             self.canvas_scroll,
         ):
             widget.installEventFilter(self)
@@ -386,9 +362,12 @@ class EditorMainWindow(QMainWindow):
         )
         toolbar.addAction(self.load_tileset_action)
 
-        self.resize_map_action = QAction("Redimensionar Mapa", self)
-        self.resize_map_action.triggered.connect(lambda _checked=False: self.open_resize_map_dialog())
-        toolbar.addAction(self.resize_map_action)
+        self.configure_map_action = QAction("Configurar Mapa", self)
+        self.configure_map_action.triggered.connect(
+            lambda _checked=False: self.open_map_config_dialog()
+        )
+        toolbar.addAction(self.configure_map_action)
+        self.resize_map_action = self.configure_map_action
 
         toolbar.addSeparator()
 
@@ -527,10 +506,13 @@ class EditorMainWindow(QMainWindow):
         self.canvas.update()
 
     def _on_layer_selected(self, _layer_index: int) -> None:
+        self.canvas.selected_event_cell = None
         self._on_canvas_event_selection_cleared()
         self._update_inspector()
 
     def _on_canvas_map_changed(self) -> None:
+        if hasattr(self, "maps") and hasattr(self, "active_map_id"):
+            self.maps[self.active_map_id] = self.canvas.map_data
         self.layer_panel.sync_from_map_data(self.canvas.map_data)
         self.minimap.set_map_data(self.canvas.map_data)
         self.minimap.set_viewport_rect(self.canvas.get_viewport_rect())
@@ -541,6 +523,9 @@ class EditorMainWindow(QMainWindow):
         has_event = self.canvas.selected_event_cell is not None
         self.event_inspector.setEnabled(has_event)
         self.event_inspector.setVisible(has_event)
+        current_key = self._tileset_key_for_map(self.canvas.map_data)
+        if current_key != getattr(self, "_applied_tileset_key", None):
+            self._apply_tileset_for_map(self.canvas.map_data)
 
     def _on_canvas_event_selected(self, event_data: dict[str, Any]) -> None:
         self.inspector_section.set_collapsed(False)
@@ -620,7 +605,59 @@ class EditorMainWindow(QMainWindow):
             with QSignalBlocker(self.event_mode_action):
                 self.event_mode_action.setChecked(enabled)
         if not enabled:
+            self.canvas.selected_event_cell = None
             self._on_canvas_event_selection_cleared()
+        self._update_inspector()
+
+    @staticmethod
+    def _resolve_tileset_path_for_map(map_data: dict[str, Any]) -> Path:
+        return resolve_map_tileset_path(map_data)
+
+    @staticmethod
+    def _resolve_autotile_path_for_map(map_data: dict[str, Any]) -> Path:
+        return resolve_map_autotile_path(map_data)
+
+    def _tileset_key_for_map(self, map_data: dict[str, Any]) -> tuple[object, ...]:
+        return (
+            map_data.get("tileset_id"),
+            map_data.get("tileset_path"),
+            map_data.get("autotile_id"),
+            map_data.get("autotile_path"),
+            int(map_data.get("tamanho_tile", self.canvas.tile_size)),
+        )
+
+    def _flush_event_inspector_if_active(self) -> None:
+        if self.canvas.selected_event_cell is not None and self.event_inspector.isEnabled():
+            self.event_inspector.flush_pending_edits()
+
+    def _sync_palette_visibility(self) -> None:
+        show_collision = self.canvas.collision_mode
+        show_autotile = (not show_collision) and self.canvas.autotile_enabled
+        show_tileset = (not show_collision) and (not self.canvas.autotile_enabled)
+        self.collision_palette.setVisible(show_collision)
+        self.autotile_palette.setVisible(show_autotile)
+        self.tileset_palette.setVisible(show_tileset)
+
+    def _on_canvas_tile_picked(self, tile_id: int) -> None:
+        if is_autotile_id(tile_id):
+            self.autotile_palette.select_tile(tile_id)
+        else:
+            self.tileset_palette.select_tile(tile_id)
+
+    def _on_autotile_mode_changed(self, enabled: bool) -> None:
+        if hasattr(self, "autotile_action"):
+            with QSignalBlocker(self.autotile_action):
+                self.autotile_action.setChecked(enabled)
+        if hasattr(self, "autotile_palette") and hasattr(self, "tileset_palette"):
+            self._sync_palette_visibility()
+            if enabled:
+                if (
+                    not is_autotile_id(self.canvas.active_tile_id)
+                    and not self.autotile_palette.is_fallback
+                ):
+                    self.canvas.set_active_tile_id(self.autotile_palette.selected_tile_id)
+            elif is_autotile_id(self.canvas.active_tile_id):
+                self.canvas.set_active_tile_id(self.tileset_palette.selected_tile_id)
         self._update_inspector()
 
     def _on_collision_mode_changed(self, enabled: bool) -> None:
@@ -628,21 +665,21 @@ class EditorMainWindow(QMainWindow):
             with QSignalBlocker(self.collision_mode_action):
                 self.collision_mode_action.setChecked(enabled)
         if hasattr(self, "tileset_palette") and hasattr(self, "collision_palette"):
-            self.tileset_palette.setVisible(not enabled)
-            self.collision_palette.setVisible(enabled)
+            self._sync_palette_visibility()
             if not enabled:
-                tileset_path = resolve_tileset_path(self.canvas.map_data.get("tileset_id"))
-                self.tileset_palette.load_tileset(tileset_path, tile_size=self.canvas.tile_size)
+                self._apply_tileset_for_map(self.canvas.map_data)
         self._update_inspector()
 
     def load_tileset_file(self, tileset_path: Path | str) -> bool:
         """Carrega um arquivo PNG de tileset sincronizando mapa, paleta, canvas e minimapa."""
         path = Path(tileset_path)
+        self.canvas.map_data["tileset_path"] = str(path)
         self.canvas.map_data["tileset_id"] = (
             str(path) if path.is_absolute() else path.stem
         )
         loaded_palette = self.tileset_palette.load_tileset(path, tile_size=self.canvas.tile_size)
         loaded_canvas = self.canvas.set_tileset_path(path)
+        self._applied_tileset_key = self._tileset_key_for_map(self.canvas.map_data)
         self.canvas.set_active_tile_id(self.tileset_palette.selected_tile_id)
         self.minimap.update()
         return loaded_palette and loaded_canvas
@@ -666,8 +703,7 @@ class EditorMainWindow(QMainWindow):
         output_dir: Path | None = None,
     ) -> tuple[subprocess.Popen[bytes], Path, Path]:
         """Salva o mapa e as variáveis atuais em JSON UTF-8 e inicia o runtime isolado."""
-        if self.canvas.selected_event_cell is not None and self.event_inspector.isEnabled():
-            self.event_inspector.flush_pending_edits()
+        self._flush_event_inspector_if_active()
 
         target_dir = (
             Path(output_dir)
@@ -713,25 +749,36 @@ class EditorMainWindow(QMainWindow):
 
     def resize_active_map(self, nova_largura: int, nova_altura: int) -> dict[str, Any]:
         """Redimensiona o mapa ativo via core/map_data.py e sincroniza toda a interface."""
+        self._flush_event_inspector_if_active()
         resized = resize_map(self.canvas.map_data, nova_largura, nova_altura)
-        self.maps[self.active_map_id] = resized
         self.canvas.set_map_data(resized, record_history=True)
+        self.maps[self.active_map_id] = self.canvas.map_data
         return self.canvas.map_data
 
     def _apply_tileset_for_map(self, map_data: dict[str, Any]) -> None:
-        """Recarrega a paleta e o canvas com o PNG do mapa, usando fallback seguro se ausente."""
-        raw_path = map_data.get("tileset_path")
-        if raw_path:
-            tileset_path: Path | None = Path(str(raw_path))
+        """Recarrega as paletas e o canvas com os PNGs de tileset e autotile do mapa."""
+        tileset_path = self._resolve_tileset_path_for_map(map_data)
+        self.tileset_palette.load_tileset(tileset_path, tile_size=self.canvas.tile_size)
+        self.canvas.set_tileset_path(tileset_path)
+
+        autotile_path = self._resolve_autotile_path_for_map(map_data)
+        self.autotile_palette.load_autotile(autotile_path, tile_size=self.canvas.tile_size)
+        self.canvas.set_autotile_path(autotile_path)
+        self._applied_tileset_key = self._tileset_key_for_map(map_data)
+
+        if self.autotile_palette.cache.terrain_count > 0:
+            selected_terrain = get_terrain_index(self.autotile_palette.selected_tile_id)
+            if (
+                selected_terrain is None
+                or selected_terrain < 0
+                or selected_terrain >= self.autotile_palette.cache.terrain_count
+            ):
+                self.autotile_palette.select_tile(make_autotile_id(0, 0))
+
+        if self.canvas.autotile_enabled and not self.autotile_palette.is_fallback:
+            self.canvas.set_active_tile_id(self.autotile_palette.selected_tile_id)
         else:
-            tileset_path = resolve_tileset_path(map_data.get("tileset_id"))
-        if tileset_path is not None and tileset_path.exists():
-            self.tileset_palette.load_tileset(tileset_path, tile_size=self.canvas.tile_size)
-            self.canvas.set_tileset_path(tileset_path)
-        else:
-            self.tileset_palette.load_tileset(None, tile_size=self.canvas.tile_size)
-            self.canvas.set_tileset_path(None)
-        self.canvas.set_active_tile_id(self.tileset_palette.selected_tile_id)
+            self.canvas.set_active_tile_id(self.tileset_palette.selected_tile_id)
         self.minimap.update()
 
     def _next_map_id(self) -> str:
@@ -757,8 +804,8 @@ class EditorMainWindow(QMainWindow):
         )
         width = int(largura) if largura is not None else int(self.canvas.map_data.get("largura", 20))
         height = int(altura) if altura is not None else int(self.canvas.map_data.get("altura", 15))
-        tile_size = int(self.canvas.map_data.get("tamanho_tile", 32))
-        tileset_id = str(self.canvas.map_data.get("tileset_id") or "default")
+        tile_size = int(self.canvas.map_data.get("tamanho_tile", DEFAULT_TILE_SIZE))
+        tileset_id = str(self.canvas.map_data.get("tileset_id") or DEFAULT_TILESET_ID)
 
         new_map = create_map(
             map_id=new_id,
@@ -789,11 +836,17 @@ class EditorMainWindow(QMainWindow):
         """Alterna o mapa ativo mantendo canvas, minimapa, camadas e inspetor sincronizados."""
         if map_id not in self.maps:
             return
+        self._flush_event_inspector_if_active()
+        if map_id == self.active_map_id:
+            self.maps[self.active_map_id] = self.canvas.map_data
+            return
         self.maps[self.active_map_id] = copy.deepcopy(self.canvas.map_data)
         self.active_map_id = map_id
         target_map = self.maps[map_id]
+        self.canvas.history.clear()
         self.canvas.selected_event_cell = None
         self.canvas.set_map_data(target_map, record_history=False)
+        self.maps[self.active_map_id] = self.canvas.map_data
         self._apply_tileset_for_map(self.canvas.map_data)
         self._on_canvas_event_selection_cleared()
         self.map_tree_panel.select_map(map_id)
@@ -811,6 +864,9 @@ class EditorMainWindow(QMainWindow):
         """Atualiza nome, dimensões, tileset e autotile de um mapa e sincroniza a UI."""
         if map_id not in self.maps:
             raise ValueError(f"Mapa '{map_id}' não encontrado.")
+        if map_id == self.active_map_id:
+            self._flush_event_inspector_if_active()
+            self.maps[map_id] = self.canvas.map_data
         target = self.maps[map_id]
         cur_w = int(target.get("largura", 1))
         cur_h = int(target.get("altura", 1))
@@ -832,7 +888,9 @@ class EditorMainWindow(QMainWindow):
         )
         if map_id == self.active_map_id:
             self.canvas.set_map_data(target, record_history=True)
+            self.maps[map_id] = self.canvas.map_data
             self._apply_tileset_for_map(self.canvas.map_data)
+            return self.canvas.map_data
         return target
 
     def open_map_config_dialog(self, map_id: str | None = None) -> MapConfigDialog | None:
@@ -840,6 +898,9 @@ class EditorMainWindow(QMainWindow):
         target_id = map_id or self.active_map_id
         if target_id not in self.maps:
             return None
+        if target_id == self.active_map_id:
+            self._flush_event_inspector_if_active()
+            self.maps[target_id] = self.canvas.map_data
         target = self.maps[target_id]
         dialog = MapConfigDialog(
             nome=str(target.get("nome", "")),
@@ -878,16 +939,9 @@ class EditorMainWindow(QMainWindow):
         )
         self.switch_active_map(next_active)
 
-    def open_resize_map_dialog(self) -> ResizeMapDialog:
-        """Abre o diálogo 'Redimensionar Mapa' e aplica as novas dimensões se confirmado."""
-        dialog = ResizeMapDialog(
-            current_width=int(self.canvas.map_data.get("largura", 1)),
-            current_height=int(self.canvas.map_data.get("altura", 1)),
-            parent=self,
-        )
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.resize_active_map(dialog.selected_width(), dialog.selected_height())
-        return dialog
+    def open_resize_map_dialog(self) -> MapConfigDialog | None:
+        """Abre o diálogo unificado 'Configurar Mapa' para o mapa ativo."""
+        return self.open_map_config_dialog(self.active_map_id)
 
     def select_tool(self, tool_id: str) -> None:
         """Ativa uma ferramenta de desenho e sincroniza os botões da barra."""

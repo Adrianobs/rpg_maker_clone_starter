@@ -61,7 +61,15 @@ O sistema MUST monitorar loops infinitos em eventos, travamentos de renderizaç�
 - **THEN** o watchdog de integridade levanta `WatchdogViolation`
 
 ### Requirement: Carregamento e fatiamento de tileset PNG no runtime
-O sistema MUST carregar no `runtime/` (`pygame-ce`) o mesmo PNG de tileset utilizado pelo editor, validando dimensões múltiplas de `tamanho_tile` e fatiando os tiles por índice (`col = tile_id % cols`, `row = tile_id // cols`) para renderizar as 5 camadas.
+O sistema MUST carregar e fatiar tanto `tileset_path` quanto `autotile_path` em `64×64` (ou no `tamanho_tile` do mapa) preservando o canal alfa RGBA, validando dimensões múltiplas de `tamanho_tile` e resolvendo `tile_id >= AUTOTILE_ID_BASE` a partir da folha de autotile vertical, mantendo fallback seguro quando qualquer PNG estiver ausente.
+
+#### Scenario: Renderização headless de tileset e autotile RGBA em 64×64
+- **WHEN** o runtime executa com `SDL_VIDEODRIVER=dummy` carregando um mapa `64×64` com `tileset_path` e `autotile_path` RGBA válidos
+- **THEN** tiles comuns e autotiles são renderizados com transparência real nas 5 camadas e o processo encerra sem erro
+
+#### Scenario: Fallback seguro quando autotile_path está ausente
+- **WHEN** um mapa referencia um `autotile_path` inexistente durante a execução do runtime
+- **THEN** o runtime aplica fallback seguro (placeholder) para os tiles de autotile sem interromper a renderização
 
 #### Scenario: Renderização de camadas com tiles PNG em modo headless
 - **WHEN** o runtime executa em modo headless (`SDL_VIDEODRIVER=dummy`) com um PNG válido e um mapa de 5 camadas
@@ -72,8 +80,16 @@ O sistema MUST carregar no `runtime/` (`pygame-ce`) o mesmo PNG de tileset utili
 - **THEN** o runtime aplica fallback seguro (placeholder sólido) e continua a renderização das camadas sem falhar
 
 ### Requirement: Ponto de entrada executável via módulo CLI (`python -m runtime`)
-O sistema MUST expor `runtime/__main__.py` aceitando `--map <arquivo.json>`, `--variables <arquivo.json>` opcional e `--max-frames <N>` opcional para execução isolada via **Teste Rápido** e validação headless (`SDL_VIDEODRIVER=dummy`).
+O sistema MUST expor `runtime/__main__.py` aceitando `--map <arquivo.json>`, `--variables <arquivo.json>` opcional e `--max-frames <N>` opcional para execução isolada via **Teste Rápido** e validação headless (`SDL_VIDEODRIVER=dummy`). O sistema MUST utilizar `move_with_map_collision` no loop principal de `runtime/__main__.py` para aplicar colisão contínua e direcional real durante a navegação do jogador, e `_find_spawn_position` MUST aceitar qualquer célula passável (`0`, `LVL 0` e células com máscara direcional não totalmente bloqueadas), rejeitando apenas células de bloqueio total (`1` ou `LVL BLK`).
 
 #### Scenario: Execução isolada de mapa e variáveis em modo headless
 - **WHEN** `python -m runtime --map map.json --variables variables.json --max-frames 3` é executado com `SDL_VIDEODRIVER=dummy`
 - **THEN** o runtime carrega o mapa e as variáveis em UTF-8, renderiza as camadas sem overlay de colisão e encerra com código `0`
+
+#### Scenario: Colisão direcional aplicada no runtime CLI
+- **WHEN** `runtime/__main__.py` executa com um mapa contendo células com colisão direcional (`16..31`) ou níveis (`LVL 1`, `LVL BLK`)
+- **THEN** o movimento do jogador é resolvido via `move_with_map_collision`, bloqueando passagens nas direções proibidas e permitindo nas direções liberadas
+
+#### Scenario: Spawn do jogador aceita células passáveis além de 0
+- **WHEN** `_find_spawn_position` busca uma posição inicial em um mapa onde as primeiras células disponíveis possuem `LVL 0` ou máscara direcional passável (e células bloqueadas possuem `1` ou `LVL BLK`)
+- **THEN** o spawn é posicionado em uma célula passável válida sem falhar por exigir estritamente `== 0`

@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
 
-from core.autotile import BIT_EAST, BIT_WEST, TERRAIN_BASE_TILE_IDS, select_autotile_id
+from core.autotile import BIT_EAST, BIT_WEST, make_autotile_id
 from core.drawing_tools import EMPTY_TILE
 from editor.main_window import EditorMainWindow
 from editor.map_canvas import create_empty_map
@@ -119,15 +119,15 @@ def test_canvas_autotile_mode(qtbot) -> None:
 
     window.autotile_action.setChecked(True)
     assert window.canvas.autotile_enabled is True
-    window.canvas.set_active_tile_id(TERRAIN_BASE_TILE_IDS["grama"])
+    window.canvas.set_active_tile_id(make_autotile_id(0, 0))
 
     ts = window.canvas.tile_size
     qtbot.mouseClick(window.canvas, Qt.MouseButton.LeftButton, pos=QPointF(ts * 1 + 4, ts * 1 + 4).toPoint())
     qtbot.mouseClick(window.canvas, Qt.MouseButton.LeftButton, pos=QPointF(ts * 2 + 4, ts * 1 + 4).toPoint())
 
     grid = map_data["camadas"][0]["dados"]
-    assert grid[1][1] == select_autotile_id("grama", BIT_EAST)
-    assert grid[1][2] == select_autotile_id("grama", BIT_WEST)
+    assert grid[1][1] == make_autotile_id(0, BIT_EAST)
+    assert grid[1][2] == make_autotile_id(0, BIT_WEST)
 
 
 def test_real_mouse_eyedropper_right_click_alt_click_and_hidden_layer(qtbot) -> None:
@@ -261,7 +261,7 @@ def test_autotile_continuous_drag_updates_neighbors_and_single_undo(qtbot) -> No
     ts = canvas.tile_size
 
     window.autotile_action.setChecked(True)
-    canvas.set_active_tile_id(TERRAIN_BASE_TILE_IDS["grama"])
+    canvas.set_active_tile_id(make_autotile_id(0, 0))
 
     qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 1, 2))
     qtbot.mouseMove(canvas, pos=_cell_center(ts, 2, 2))
@@ -269,9 +269,9 @@ def test_autotile_continuous_drag_updates_neighbors_and_single_undo(qtbot) -> No
     qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 3, 2))
 
     grid = canvas.map_data["camadas"][0]["dados"]
-    assert grid[2][1] == select_autotile_id("grama", BIT_EAST)
-    assert grid[2][2] == select_autotile_id("grama", BIT_WEST | BIT_EAST)
-    assert grid[2][3] == select_autotile_id("grama", BIT_WEST)
+    assert grid[2][1] == make_autotile_id(0, BIT_EAST)
+    assert grid[2][2] == make_autotile_id(0, BIT_WEST | BIT_EAST)
+    assert grid[2][3] == make_autotile_id(0, BIT_WEST)
 
     qtbot.keyClick(canvas, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
     assert (grid[2][1], grid[2][2], grid[2][3]) == (EMPTY_TILE, EMPTY_TILE, EMPTY_TILE)

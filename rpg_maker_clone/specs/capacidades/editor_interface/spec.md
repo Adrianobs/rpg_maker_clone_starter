@@ -89,7 +89,11 @@ O sistema MUST permitir alternar para um modo de edição de eventos sobreposto 
 - **THEN** o evento existente é selecionado (sem criar duplicata) e seus dados atuais são carregados no `EventInspector`
 
 ### Requirement: Deleção de evento por tecla Delete e menu de contexto
-O sistema MUST permitir deletar o evento selecionado no modo de eventos pressionando a tecla `Delete` (quando o foco estiver no canvas/janela principal e não em um campo de texto editável do inspetor) ou selecionando **Deletar** no menu de contexto do evento.
+O sistema MUST permitir deletar o evento selecionado no modo de eventos pressionando a tecla `Delete` (quando o foco estiver no canvas/janela principal e não em um campo de texto editável do inspetor) ou selecionando **Deletar** no menu de contexto do evento. O sistema MUST limpar `canvas.selected_event_cell` imediatamente ao trocar de camada ou ao sair do Modo Eventos, impedindo que pressionar a tecla `Delete` fora do Modo Eventos remova um evento que não está mais selecionado ou visível.
+
+#### Scenario: Tecla Delete não deleta evento oculto após sair do Modo Eventos
+- **WHEN** o usuário seleciona um evento no Modo Eventos, sai do Modo Eventos (ou seleciona outra camada de tiles) e pressiona `Delete`
+- **THEN** `canvas.selected_event_cell` é `None` e o evento anteriormente selecionado permanece intacto em `map_data["eventos"]`
 
 #### Scenario: Deleção via tecla Delete
 - **WHEN** o usuário está no modo de eventos com um evento selecionado, o foco não está em um campo de texto do inspetor e pressiona `Delete`
@@ -219,29 +223,76 @@ O sistema MUST oferecer a ferramenta **Seleção** para cópia e colagem retangu
 O sistema MUST exibir um minimapa com a visão geral das camadas visíveis do mapa inteiro e um retângulo indicando a área realmente visível da viewport do `QScrollArea` combinada ao zoom e pan do canvas.
 
 ### Requirement: Modo opcional de autotile ao pintar
-O sistema MUST oferecer um modo opcional no editor que, quando ativado, usa o cálculo de autotile de `core/` para ajustar automaticamente bordas e cantos ao pintar grama, água ou estrada tanto por clique quanto durante o arraste contínuo do pincel.
+O sistema MUST oferecer paleta/seleção separada para a **folha de autotile infinita na vertical** (`autotile_path`) em 64×64 com transparência RGBA e, quando o modo de autotile estiver ativo, aplicar a lógica de autotile exclusivamente quando o tile selecionado pertencer à folha de autotile (`tile_id >= AUTOTILE_ID_BASE`), aplicando o bitmask isolado por terreno ao pintar com clique, arraste contínuo ou retângulo, sem puxar tiles vizinhos de outros tipos. Quando o modo `Autotile` estiver ligado e um tile comum (`0..31`) estiver selecionado, o canvas MUST pintar o tile comum diretamente sem cair na faixa legada `TERRAIN_BASE_TILE_IDS`.
+
+#### Scenario: Autotile ligado com tile comum 0..31 não corrompe tileset comum
+- **WHEN** o usuário ativa o modo `Autotile`, seleciona um tile comum na faixa `0..31` e pinta no canvas ao lado de outros tiles comuns
+- **THEN** apenas a célula pintada recebe o tile comum selecionado e nenhum tile vizinho é alterado por bitmask legado
+
+#### Scenario: Pintura com autotile preserva isolamento entre terrenos
+- **WHEN** o usuário pinta uma linha ou retângulo com um terreno de autotile encostando em outro terreno diferente
+- **THEN** cada terreno atualiza suas bordas apenas com vizinhos do próprio terreno
+
+#### Scenario: Rolagem vertical na folha de autotile
+- **WHEN** a folha de autotile contém múltiplos blocos de terreno empilhados verticalmente além da área visível
+- **THEN** a paleta exibe barra de rolagem vertical e permite selecionar qualquer terreno disponível
+
+### Requirement: Renderização RGBA com transparência real no editor
+O sistema MUST renderizar tilesets e folhas de autotile em 64×64 preservando o canal alfa (transparência real) no canvas do editor e no minimapa para elementos de sobreposição (árvores, arbustos, montanhas, cercas, telhados, decorações e bordas orgânicas).
+
+#### Scenario: Camada superior com transparência exibe camada inferior
+- **WHEN** um tile RGBA com fundo transparente é pintado em uma camada acima de um tile de piso
+- **THEN** os pixels transparentes do tile superior permitem visualizar o piso da camada inferior
 
 ### Requirement: Navegação e criação de mapas e submapas na árvore
-O sistema MUST permitir criar mapas raiz e submapas (macro e micro regiões) e trocar o mapa ativo no canvas ao selecionar outro nó na árvore de mapas, mantendo `canvas`, `minimap`, `layer_panel` e `event_inspector` sincronizados na nova referência do mapa ativo.
+O sistema MUST permitir criar mapas raiz e submapas (macro e micro regiões) e trocar o mapa ativo no canvas ao selecionar outro nó na árvore de mapas, mantendo `self.maps[self.active_map_id]` permanentemente sincronizado na mesma referência/estado de `canvas.map_data`, `minimap`, `layer_panel` e `event_inspector`. Ao executar `switch_active_map()`, o editor MUST invocar `event_inspector.flush_pending_edits()` antes da troca e isolar/limpar `canvas.history` para o mapa ativo.
 
 #### Scenario: Criar submapa e alternar mapa ativo
 - **WHEN** o usuário cria um submapa abaixo do mapa inicial na árvore e seleciona esse submapa
 - **THEN** o submapa aparece como filho do mapa inicial na árvore, o canvas/minimap/layer_panel passam a exibir o novo mapa ativo e o inspetor de eventos é ocultado se não houver evento selecionado
 
+#### Scenario: Edições no mapa ativo são preservadas ao abrir configurar mapa
+- **WHEN** o usuário pinta tiles ou edita eventos no mapa ativo e abre `configure_map`
+- **THEN** `self.maps[self.active_map_id]` reflete exatamente o mesmo estado de `canvas.map_data` e nenhuma edição é perdida ao confirmar ou cancelar o diálogo
+
+#### Scenario: Histórico de desfazer/refazer isolado ao trocar de mapa
+- **WHEN** o usuário edita o mapa A, alterna para o mapa B via `switch_active_map()` e aciona desfazer (`Ctrl+Z`)
+- **THEN** `canvas.history` foi limpo/isolado na troca de mapa e a ação de desfazer não altera o mapa B nem corrompe o mapa A
+
+#### Scenario: Flush de edições pendentes no EventInspector antes de trocar, redimensionar ou reconfigurar mapa
+- **WHEN** o usuário altera um campo de evento no `EventInspector` (sem confirmar manualmente) e aciona troca de mapa, redimensionamento ou `configure_map`
+- **THEN** `event_inspector.flush_pending_edits()` é invocado antes da operação e as alterações do evento permanecem salvas no mapa correspondente
+
 ### Requirement: Menu de contexto e diálogo de configuração por mapa
-O sistema MUST exibir um menu de contexto ao clicar com o botão direito em um mapa na árvore com as opções **Novo mapa**, **Novo submapa**, **Configurar mapa** e **Deletar mapa** (impedindo deletar o único mapa existente). A opção **Configurar mapa** MUST abrir um diálogo para editar **nome**, **largura/altura**, **imagem PNG do tileset** e **folha de autotile** opcional.
+O sistema MUST exibir um menu de contexto ao clicar com o botão direito em um mapa na árvore com as opções **Novo mapa**, **Novo submapa**, **Configurar mapa** e **Deletar mapa** (impedindo deletar o único mapa existente). A opção **Configurar mapa** MUST consolidar a configuração de dimensões, nome, tileset e autotile do mapa em torno de `MapConfigDialog`, eliminando diálogos/ações legados redundantes ou mantendo um ponto único coerente que preserve sincronização entre `canvas`, `minimap`, `layer_panel` e `event_inspector`.
 
 #### Scenario: Configurar nome, dimensões e tileset via diálogo
 - **WHEN** o usuário abre "Configurar mapa" pelo menu de contexto, altera nome, largura/altura e caminho do tileset PNG e confirma
 - **THEN** o mapa ativo é atualizado (redimensionado se necessário), o rótulo na árvore reflete o novo nome e a paleta/canvas/minimap refletem as novas dimensões e o novo tileset
+
+#### Scenario: Reconfiguração unificada mantém todos os painéis sincronizados
+- **WHEN** o usuário altera dimensões ou tileset do mapa ativo pelo fluxo unificado de `MapConfigDialog`
+- **THEN** `self.maps[self.active_map_id]`, `canvas`, `minimap`, `layer_panel` e `event_inspector` refletem a mesma referência e estado atualizado
 
 #### Scenario: Proteção ao tentar deletar o único mapa
 - **WHEN** existe apenas um mapa na árvore e o usuário abre o menu de contexto
 - **THEN** a ação "Deletar mapa" está desabilitada e o mapa permanece na árvore
 
 ### Requirement: Troca automática de tileset temático por imagem PNG ao trocar mapa
-O sistema MUST recarregar automaticamente a paleta de tileset e o canvas com a imagem PNG associada ao mapa selecionado na árvore, mantendo fallback visual seguro caso o arquivo PNG não exista.
+O sistema MUST recarregar automaticamente a paleta de tileset e o canvas com a imagem PNG associada ao mapa selecionado na árvore, mantendo fallback visual seguro caso o arquivo PNG não exista, e MUST preservar integralmente `tileset_path` e `autotile_path` configurados no mapa ativo ao sair do modo `Editar Colisão`, ao executar `_reload_tileset_if_needed()` (durante undo/redo) e ao executar `load_tileset_file()`.
 
 #### Scenario: Trocar para mapa com PNG inexistente não quebra o editor
 - **WHEN** o usuário seleciona ou configura um mapa apontando para um arquivo PNG inexistente
 - **THEN** o editor não lança exceção não tratada e exibe fallback visual seguro na paleta e no canvas
+
+#### Scenario: Sair do modo Editar Colisão preserva tileset_path temático
+- **WHEN** o mapa ativo possui um `tileset_path` temático (diferente do padrão) e o usuário ativa e depois desativa o modo **Editar Colisão**
+- **THEN** `map_data["tileset_path"]` e `map_data["autotile_path"]` permanecem inalterados e a paleta restaura a imagem temática correta
+
+#### Scenario: Undo/redo não sobrescreve tileset_path temático
+- **WHEN** o mapa ativo possui `tileset_path` temático e o usuário executa desfazer/refazer acionando `_reload_tileset_if_needed()`
+- **THEN** `map_data["tileset_path"]` e `map_data["autotile_path"]` permanecem preservados
+
+#### Scenario: Recarregar tileset via load_tileset_file preserva metadados configurados
+- **WHEN** `load_tileset_file()` recarrega o tileset do mapa ativo com `tileset_path` temático configurado
+- **THEN** `map_data["tileset_path"]` e `map_data["autotile_path"]` não são sobrescritos por valores padrão

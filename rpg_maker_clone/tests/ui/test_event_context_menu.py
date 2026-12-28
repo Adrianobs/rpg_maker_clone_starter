@@ -128,3 +128,39 @@ def test_context_menu_copy_paste_duplicate_and_delete(qtbot) -> None:
     assert window.minimap.map_data is window.canvas.map_data
     ids = [ev["id"] for ev in window.canvas.map_data["eventos"]]
     assert len(ids) == len(set(ids))
+
+
+def test_delete_key_after_leaving_event_mode_or_switching_layer_preserves_event(qtbot) -> None:
+    """Sair do Modo Eventos ou trocar de camada limpa selected_event_cell e protege contra Delete."""
+    window = EditorMainWindow()
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    ts = window.canvas.tile_size
+
+    window.event_mode_action.setChecked(True)
+    qtbot.mouseDClick(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 2, 2))
+    assert (2, 2) in window.canvas.events
+    assert window.canvas.selected_event_cell == (2, 2)
+
+    # 1) Sair do Modo Eventos limpa selected_event_cell; Delete não apaga o evento
+    window.event_mode_action.setChecked(False)
+    assert window.canvas.selected_event_cell is None
+    assert window.event_inspector.isVisible() is False
+    window.canvas.setFocus()
+    qtbot.keyClick(window.canvas, Qt.Key.Key_Delete)
+    assert (2, 2) in window.canvas.events
+    assert len(window.canvas.map_data["eventos"]) == 1
+
+    # 2) Re-seleciona evento e troca de camada no LayerPanel -> limpa selected_event_cell
+    window.event_mode_action.setChecked(True)
+    qtbot.mouseClick(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 2, 2))
+    assert window.canvas.selected_event_cell == (2, 2)
+
+    window.layer_panel.layer_list.setCurrentRow(1)
+    assert window.canvas.selected_event_cell is None
+    assert window.event_inspector.isVisible() is False
+    window.canvas.setFocus()
+    qtbot.keyClick(window.canvas, Qt.Key.Key_Delete)
+    assert (2, 2) in window.canvas.events
+    assert len(window.canvas.map_data["eventos"]) == 1

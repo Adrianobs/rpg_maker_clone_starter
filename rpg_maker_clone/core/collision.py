@@ -120,3 +120,15 @@ def normalize_collision_code(value: object) -> int:
     if isinstance(value, int) and 0 <= value <= 127:
         return value
     return COLLISION_FREE
+
+
+def is_passable_for_spawn(value: object) -> bool:
+    """Retorna ``True`` se a célula puder receber o spawn do jogador.
+
+    Aceita ``0``, ``LVL_0``, ``LVL_1`` e células direcionais não totalmente bloqueadas;
+    rejeita bloqueio total legado (``1``), ``LVL_BLK`` e máscaras com as 4 direções bloqueadas.
+    """
+    code = normalize_collision_code(value)
+    if is_full_block(code) or get_level(code) == LVL_BLK:
+        return False
+    return not (is_directional(code) and (code & DIRECTIONAL_MASK) == DIRECTIONAL_MASK)

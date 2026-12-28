@@ -17,6 +17,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.map_data import DEFAULT_LAYER_SPECS
+
 
 @dataclass
 class LayerState:
@@ -28,15 +30,6 @@ class LayerState:
     visible: bool = True
     opacity: float = 1.0
     locked: bool = False
-
-
-DEFAULT_LAYER_SPECS: tuple[tuple[str, str], ...] = (
-    ("Chão", "abaixo_jogador"),
-    ("Terreno", "abaixo_jogador"),
-    ("Objetos Baixos", "mesma_altura"),
-    ("Objetos Altos", "acima_jogador"),
-    ("Telhados e Copa", "acima_jogador"),
-)
 
 
 class LayerPanel(QWidget):

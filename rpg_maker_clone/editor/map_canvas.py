@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from copy import deepcopy
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
@@ -20,7 +21,13 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QScrollArea, QWidget
 
-from core.autotile import apply_autotile_brush
+from core.autotile import (
+    apply_autotile_brush,
+    compute_terrain_bitmask,
+    get_terrain_index,
+    is_autotile_id,
+    make_autotile_id,
+)
 from core.collision import COLLISION_BLOCK_ALL, normalize_collision_code
 from core.drawing_tools import (
     EMPTY_TILE,
@@ -39,8 +46,12 @@ from core.drawing_tools import (
     copy_region,
     paste_region,
 )
-from core.map_data import DEFAULT_LAYER_SPECS
-from core.tileset import DEFAULT_TILESET_ID, resolve_tileset_path
+from core.map_data import DEFAULT_LAYER_SPECS, DEFAULT_TILE_SIZE
+from core.tileset import (
+    DEFAULT_TILESET_ID,
+    resolve_map_autotile_path,
+    resolve_map_tileset_path,
+)
 from editor.collision_palette import paint_collision_overlay
 from editor.event_inspector import default_event
 from editor.tileset_palette import QtTilesetCache
@@ -65,7 +76,7 @@ def create_empty_map(
     width: int = 16,
     height: int = 12,
     layer_count: int = 5,
-    tile_size: int = 32,
+    tile_size: int = DEFAULT_TILE_SIZE,
     tileset_id: str = DEFAULT_TILESET_ID,
 ) -> dict[str, Any]:
     """Cria uma estrutura de mapa vazia compatível com ``schemas/map.schema.json``."""
@@ -124,7 +135,7 @@ class MapCanvas(QWidget):
     def __init__(
         self,
         map_data: dict[str, Any] | None = None,
-        tile_size: int = 32,
+        tile_size: int = DEFAULT_TILE_SIZE,
         is_layer_locked: LayerLockCallback | None = None,
         is_layer_visible: LayerVisibilityCallback | None = None,
         get_layer_opacity: LayerOpacityCallback | None = None,
@@ -164,7 +175,7 @@ class MapCanvas(QWidget):
         self._is_layer_visible = is_layer_visible
         self._get_layer_opacity = get_layer_opacity
         self.tileset_cache = QtTilesetCache(tile_size=self.tile_size)
-        self._loaded_tileset_key: tuple[object, int] | None = None
+        self._loaded_tileset_key: tuple[object, ...] | None = None
         self._reload_tileset_if_needed(force=True)
 
         self._drag_start: Point | None = None
@@ -200,11 +211,28 @@ class MapCanvas(QWidget):
         self.resize(target)
         self.updateGeometry()
 
+    def _resolve_tileset_path(self) -> Path:
+        return resolve_map_tileset_path(self.map_data)
+
+    def _resolve_autotile_path(self) -> Path:
+        return resolve_map_autotile_path(self.map_data)
+
+    def _current_tileset_key(self) -> tuple[object, ...]:
+        return (
+            self.map_data.get("tileset_id"),
+            self.map_data.get("tileset_path"),
+            self.map_data.get("autotile_id"),
+            self.map_data.get("autotile_path"),
+            self.tile_size,
+        )
+
     def _reload_tileset_if_needed(self, *, force: bool = False) -> None:
-        tileset_id = self.map_data.get("tileset_id")
-        key = (tileset_id, self.tile_size)
+        key = self._current_tileset_key()
         if force or key != self._loaded_tileset_key:
-            self.tileset_cache.load(resolve_tileset_path(tileset_id), tile_size=self.tile_size)
+            self.tileset_cache.load(self._resolve_tileset_path(), tile_size=self.tile_size)
+            self.tileset_cache.load_autotile(
+                self._resolve_autotile_path(), tile_size=self.tile_size
+            )
             self._loaded_tileset_key = key
 
     def _find_scroll_area(self) -> QScrollArea | None:
@@ -521,9 +549,15 @@ class MapCanvas(QWidget):
         self.tool_changed.emit(tool)
         self.update()
 
+    def _clear_selected_event(self) -> None:
+        if self.selected_event_cell is not None:
+            self.selected_event_cell = None
+            self.event_selection_cleared.emit()
+
     def set_active_layer(self, layer_index: int) -> None:
         """Define a camada ativa para edição."""
         self.active_layer = layer_index
+        self._clear_selected_event()
         self._drag_start = None
         self._clear_pencil_stroke()
         self._clear_eraser_stroke()
@@ -535,7 +569,14 @@ class MapCanvas(QWidget):
     def set_tileset_path(self, path: object) -> bool:
         """Carrega o PNG de tileset usado ao renderizar as camadas do canvas."""
         loaded = self.tileset_cache.load(path, tile_size=self.tile_size)  # type: ignore[arg-type]
-        self._loaded_tileset_key = (self.map_data.get("tileset_id"), self.tile_size)
+        self._loaded_tileset_key = self._current_tileset_key()
+        self.update()
+        return loaded
+
+    def set_autotile_path(self, path: object) -> bool:
+        """Carrega o PNG de folha de autotile usado ao renderizar as camadas do canvas."""
+        loaded = self.tileset_cache.load_autotile(path, tile_size=self.tile_size)  # type: ignore[arg-type]
+        self._loaded_tileset_key = self._current_tileset_key()
         self.update()
         return loaded
 
@@ -549,6 +590,8 @@ class MapCanvas(QWidget):
         if self.event_mode and self.collision_mode:
             self.collision_mode = False
             self.collision_mode_changed.emit(False)
+        if not self.event_mode:
+            self._clear_selected_event()
         self._drag_start = None
         self._clear_pencil_stroke()
         self._clear_eraser_stroke()
@@ -563,6 +606,7 @@ class MapCanvas(QWidget):
         self.collision_mode = bool(enabled)
         if self.collision_mode and self.event_mode:
             self.event_mode = False
+            self._clear_selected_event()
             self.event_mode_changed.emit(False)
         self._drag_start = None
         self._clear_pencil_stroke()
@@ -796,8 +840,96 @@ class MapCanvas(QWidget):
         self.update()
         return bool(changes)
 
+    def _apply_autotile_rectangle(
+        self,
+        x0: int,
+        y0: int,
+        x1: int,
+        y1: int,
+    ) -> list[CellChange]:
+        """Preenche um retângulo recalculando bitmasks isolados por terreno em lote único."""
+        layers = self.map_data.get("camadas", [])
+        if not (0 <= self.active_layer < len(layers)):
+            return []
+        grid = layers[self.active_layer]["dados"]
+        height = len(grid)
+        width = len(grid[0]) if height else 0
+        if width <= 0 or height <= 0:
+            return []
+
+        tile_id = self.active_tile_id
+        if not is_autotile_id(tile_id):
+            return apply_rectangle(
+                self.map_data,
+                self.active_layer,
+                x0,
+                y0,
+                x1,
+                y1,
+                tile_id,
+                filled=self.filled,
+                history=self.history,
+            )
+
+        min_x, max_x = sorted((x0, x1))
+        min_y, max_y = sorted((y0, y1))
+        rect_cells: list[Point] = []
+        if self.filled:
+            for y in range(max(0, min_y), min(height, max_y + 1)):
+                for x in range(max(0, min_x), min(width, max_x + 1)):
+                    rect_cells.append((x, y))
+        else:
+            seen_border: set[Point] = set()
+            for x in range(max(0, min_x), min(width, max_x + 1)):
+                for y in (min_y, max_y):
+                    if 0 <= y < height and (x, y) not in seen_border:
+                        seen_border.add((x, y))
+                        rect_cells.append((x, y))
+            for y in range(max(0, min_y + 1), min(height, max_y)):
+                for x in (min_x, max_x):
+                    if 0 <= x < width and (x, y) not in seen_border:
+                        seen_border.add((x, y))
+                        rect_cells.append((x, y))
+
+        if not rect_cells:
+            return []
+
+        rect_set = set(rect_cells)
+        affected_seen: set[Point] = set()
+        affected_cells: list[Point] = []
+        for cx, cy in rect_cells:
+            for nx, ny in ((cx, cy), (cx, cy - 1), (cx + 1, cy), (cx, cy + 1), (cx - 1, cy)):
+                if 0 <= nx < width and 0 <= ny < height and (nx, ny) not in affected_seen:
+                    affected_seen.add((nx, ny))
+                    affected_cells.append((nx, ny))
+
+        previous_values = {(cx, cy): grid[cy][cx] for cx, cy in affected_cells}
+        new_values: dict[Point, int] = {}
+
+        target_idx = get_terrain_index(tile_id)
+        assert target_idx is not None
+        for cx, cy in rect_cells:
+            grid[cy][cx] = make_autotile_id(target_idx, 0)
+        for cx, cy in affected_cells:
+            c_idx = target_idx if (cx, cy) in rect_set else get_terrain_index(grid[cy][cx])
+            if c_idx is None:
+                continue
+            mask = compute_terrain_bitmask(grid, cx, cy, c_idx)
+            new_values[(cx, cy)] = make_autotile_id(c_idx, mask)
+
+        changes: list[CellChange] = []
+        for (cx, cy), new_val in new_values.items():
+            old_val = previous_values[(cx, cy)]
+            grid[cy][cx] = new_val
+            if old_val != new_val:
+                changes.append(CellChange(self.active_layer, cx, cy, old_val, new_val))
+
+        if changes:
+            self.history.push(changes)
+        return changes
+
     def _paint_single_pencil_cell(self, gx: int, gy: int) -> list[CellChange]:
-        if self.autotile_enabled:
+        if self.autotile_enabled and is_autotile_id(self.active_tile_id):
             return apply_autotile_brush(
                 self.map_data,
                 self.active_layer,
@@ -1283,17 +1415,20 @@ class MapCanvas(QWidget):
                 history=self.history,
             )
         elif self.tool == "rectangle":
-            changes = apply_rectangle(
-                self.map_data,
-                self.active_layer,
-                x0,
-                y0,
-                x1,
-                y1,
-                self.active_tile_id,
-                filled=self.filled,
-                history=self.history,
-            )
+            if self.autotile_enabled:
+                changes = self._apply_autotile_rectangle(x0, y0, x1, y1)
+            else:
+                changes = apply_rectangle(
+                    self.map_data,
+                    self.active_layer,
+                    x0,
+                    y0,
+                    x1,
+                    y1,
+                    self.active_tile_id,
+                    filled=self.filled,
+                    history=self.history,
+                )
         elif self.tool == "circle":
             radius = round(math.hypot(x1 - x0, y1 - y0))
             changes = apply_circle(

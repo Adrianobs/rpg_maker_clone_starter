@@ -19,6 +19,7 @@ from core.collision import (
     is_direction_blocked,
     is_directional,
     is_full_block,
+    is_passable_for_spawn,
 )
 from core.map_data import create_map, resize_map, validate_map_data
 
@@ -81,3 +82,20 @@ def test_resize_map_preserves_directional_and_level_codes() -> None:
     assert shrunk["colisao"][0][0] == (FLAG_DIRECTIONAL | BLOCK_UP)
     assert shrunk["colisao"][1][1] == LVL_1
     assert shrunk["colisao"][2][2] == LVL_BLK
+
+
+def test_is_passable_for_spawn_accepts_free_and_partial_rejects_blocked() -> None:
+    assert is_passable_for_spawn(COLLISION_FREE) is True
+    assert is_passable_for_spawn(LVL_0) is True
+    assert is_passable_for_spawn(LVL_1) is True
+    assert is_passable_for_spawn(FLAG_DIRECTIONAL | BLOCK_UP) is True
+    assert is_passable_for_spawn(FLAG_DIRECTIONAL | BLOCK_LEFT | BLOCK_RIGHT) is True
+
+    assert is_passable_for_spawn(COLLISION_BLOCK_ALL) is False
+    assert is_passable_for_spawn(LVL_BLK) is False
+    assert (
+        is_passable_for_spawn(
+            FLAG_DIRECTIONAL | BLOCK_UP | BLOCK_DOWN | BLOCK_LEFT | BLOCK_RIGHT
+        )
+        is False
+    )

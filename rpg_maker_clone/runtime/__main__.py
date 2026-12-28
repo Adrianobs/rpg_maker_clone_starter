@@ -12,14 +12,11 @@ from typing import Any
 
 import pygame
 
-from core.map_data import load_map, validate_map_data
-from core.tileset import resolve_tileset_path
+from core.collision import is_passable_for_spawn
+from core.map_data import DEFAULT_TILE_SIZE, load_map, validate_map_data
+from core.tileset import resolve_map_autotile_path, resolve_map_tileset_path
 from core.variables import VariableStore
-from runtime.collision import (
-    collision_matrix_to_obstacles,
-    combine_obstacles,
-    move_with_collision,
-)
+from runtime.collision import move_with_map_collision
 from runtime.events import EventInterpreter
 from runtime.loop import FixedTimestepLoop
 from runtime.movement import MovementState, read_direction_vector
@@ -52,7 +49,7 @@ def _find_spawn_position(map_data: dict[str, Any], tile_size: int) -> tuple[floa
             if not isinstance(row, list):
                 continue
             for x in range(min(width, len(row))):
-                if row[x] == 0:
+                if is_passable_for_spawn(row[x]):
                     return (float(x * tile_size), float(y * tile_size))
     return (0.0, 0.0)
 
@@ -92,7 +89,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         variables = VariableStore()
 
-    tile_size = int(map_data.get("tamanho_tile", 32))
+    tile_size = int(map_data.get("tamanho_tile", DEFAULT_TILE_SIZE))
     map_width = max(1, int(map_data.get("largura", 16)))
     map_height = max(1, int(map_data.get("altura", 12)))
 
@@ -105,16 +102,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         pygame.display.set_caption(str(map_data.get("nome", "RPG Maker Clone - Runtime")))
 
         tileset = RuntimeTileset(tile_size=tile_size)
-        tileset_path = resolve_tileset_path(map_data.get("tileset_id"))
-        if not tileset_path.is_file() and not tileset_path.is_absolute():
-            local_candidate = map_path.parent / tileset_path
-            if local_candidate.is_file():
-                tileset_path = local_candidate
+        tileset_path = resolve_map_tileset_path(map_data, map_dir=map_path.parent)
         tileset.load(tileset_path, tile_size=tile_size)
 
-        obstacles = combine_obstacles(
-            collision_matrix_obstacles=collision_matrix_to_obstacles(map_data),
-        )
+        autotile_path = resolve_map_autotile_path(map_data, map_dir=map_path.parent)
+        tileset.load_autotile(autotile_path, tile_size=tile_size)
 
         raw_layers = map_data.get("camadas", [])
         render_layers: list[RenderLayer] = []
@@ -173,7 +165,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 up=bool(keys[pygame.K_UP] or keys[pygame.K_w]),
                 down=bool(keys[pygame.K_DOWN] or keys[pygame.K_s]),
             )
-            move_with_collision(
+            move_with_map_collision(
                 player,
                 width=player_box,
                 height=player_box,
@@ -181,7 +173,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 dir_y=dir_y,
                 speed=speed,
                 dt=dt,
-                obstacles=obstacles,
+                map_data=map_data,
             )
             max_x = max(0.0, map_width * tile_size - player_box)
             max_y = max(0.0, map_height * tile_size - player_box)
