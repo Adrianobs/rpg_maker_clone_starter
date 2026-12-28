@@ -12,7 +12,7 @@ from jsonschema import Draft202012Validator
 DEFAULT_PROJECT_SCHEMA_PATH = (
     Path(__file__).resolve().parent.parent / "schemas" / "project.schema.json"
 )
-DEFAULT_TILE_SIZE = 64
+DEFAULT_TILE_SIZE = 32
 
 
 def load_project_schema(schema_path: Path = DEFAULT_PROJECT_SCHEMA_PATH) -> dict[str, Any]:

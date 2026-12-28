@@ -28,24 +28,24 @@ def test_runtime_tileset_carrega_png_e_renderiza_camadas(tmp_path: Path) -> None
     pygame.init()
     try:
         png_path = Path("assets") / "tilesets" / "tileset_padrao.png"
-        tileset = RuntimeTileset(tile_size=64)
+        tileset = RuntimeTileset(tile_size=DEFAULT_TILE_SIZE)
         assert tileset.load(png_path) is True
         assert tileset.is_fallback is False
         assert tileset.spec is not None
         assert tileset.spec.cols == 8
 
         tile_surf = tileset.get_tile_surface(0)
-        assert tile_surf.get_size() == (64, 64)
+        assert tile_surf.get_size() == (32, 32)
 
         autotile_path = Path("assets") / "tilesets" / "autotile_padrao.png"
         assert tileset.load_autotile(autotile_path) is True
         assert tileset.autotile_is_fallback is False
         auto_surf = tileset.get_tile_surface(make_autotile_id(0, 0))
-        assert auto_surf.get_size() == (64, 64)
+        assert auto_surf.get_size() == (32, 32)
         # Borda externa da variante isolada deve preservar transparência alfa RGBA
         assert auto_surf.get_at((0, 0)).a == 0
 
-        target = pygame.Surface((256, 256), pygame.SRCALPHA)
+        target = pygame.Surface((128, 128), pygame.SRCALPHA)
         renderer = LayeredRenderer()
         grid = [[0, make_autotile_id(1, 0)], [2, -1]]
         layers = [
@@ -55,7 +55,7 @@ def test_runtime_tileset_carrega_png_e_renderiza_camadas(tmp_path: Path) -> None
         order = renderer.render_frame(
             target,
             layers,
-            draw_player=lambda s: s.fill((255, 0, 0), pygame.Rect(0, 0, 64, 64)),
+            draw_player=lambda s: s.fill((255, 0, 0), pygame.Rect(0, 0, 32, 32)),
             draw_layer=lambda s, layer: renderer.render_tile_grid(
                 s,
                 grid,
@@ -73,15 +73,15 @@ def test_runtime_tileset_fallback_sem_arquivo(tmp_path: Path) -> None:
     pygame.init()
     try:
         missing = tmp_path / "nao_existe.png"
-        tileset = RuntimeTileset(tile_size=64)
+        tileset = RuntimeTileset(tile_size=DEFAULT_TILE_SIZE)
         assert tileset.load(missing) is False
         assert tileset.is_fallback is True
         assert tileset.load_autotile(missing) is False
         assert tileset.autotile_is_fallback is True
         fallback_surf = tileset.get_tile_surface(3)
-        assert fallback_surf.get_size() == (64, 64)
+        assert fallback_surf.get_size() == (32, 32)
         auto_fallback = tileset.get_tile_surface(make_autotile_id(0, 0))
-        assert auto_fallback.get_size() == (64, 64)
+        assert auto_fallback.get_size() == (32, 32)
     finally:
         pygame.quit()
 
@@ -135,32 +135,32 @@ def test_runtime_tileset_rejects_autotile_rows_not_multiple_of_block(tmp_path: P
         tileset = RuntimeTileset(tile_size=DEFAULT_TILE_SIZE)
 
         too_short = tmp_path / "autotile_curto.png"
-        pygame.image.save(pygame.Surface((256, 128), pygame.SRCALPHA), str(too_short))
+        pygame.image.save(pygame.Surface((128, 64), pygame.SRCALPHA), str(too_short))
         assert tileset.load_autotile(too_short) is False
         assert tileset.autotile_is_fallback is True
 
         not_multiple = tmp_path / "autotile_5_linhas.png"
-        pygame.image.save(pygame.Surface((256, 320), pygame.SRCALPHA), str(not_multiple))
+        pygame.image.save(pygame.Surface((128, 160), pygame.SRCALPHA), str(not_multiple))
         assert tileset.load_autotile(not_multiple) is False
         assert tileset.autotile_is_fallback is True
     finally:
         pygame.quit()
 
 
-def test_runtime_cli_executes_64x64_map_with_tileset_and_autotile_rgba(tmp_path: Path) -> None:
-    """CLI `python -m runtime` carrega tileset_path e autotile_path 64x64 RGBA com autotiles."""
+def test_runtime_cli_executes_32x32_map_with_tileset_and_autotile_rgba(tmp_path: Path) -> None:
+    """CLI `python -m runtime` carrega tileset_path e autotile_path 32x32 RGBA com autotiles."""
     tileset_path = (Path("assets") / "tilesets" / "tileset_padrao.png").resolve()
     autotile_path = (Path("assets") / "tilesets" / "autotile_padrao.png").resolve()
 
     mapa = create_map(
-        "cli_64_rgba",
-        "Mapa 64x64 Autotile RGBA",
+        "cli_32_rgba",
+        "Mapa 32x32 Autotile RGBA",
         largura=6,
         altura=5,
         tileset_path=str(tileset_path),
         autotile_path=str(autotile_path),
     )
-    assert mapa["tamanho_tile"] == 64
+    assert mapa["tamanho_tile"] == 32
 
     # Camada 0: pisos comuns + autotiles de múltiplos terrenos (tile_id >= AUTOTILE_ID_BASE)
     mapa["camadas"][0]["dados"][0][0] = 0
@@ -174,7 +174,7 @@ def test_runtime_cli_executes_64x64_map_with_tileset_and_autotile_rgba(tmp_path:
     mapa["camadas"][3]["dados"][0][1] = 19
     mapa["camadas"][3]["dados"][1][1] = 25
 
-    map_path = save_map(mapa, tmp_path / "map_64_rgba.json")
+    map_path = save_map(mapa, tmp_path / "map_32_rgba.json")
 
     env = os.environ.copy()
     env["SDL_VIDEODRIVER"] = "dummy"

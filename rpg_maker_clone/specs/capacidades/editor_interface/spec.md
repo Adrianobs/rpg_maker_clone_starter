@@ -18,14 +18,26 @@ O sistema MUST exibir na barra lateral esquerda, logo abaixo da Paleta de Tilese
 - **THEN** o conteúdo dessa seção é ocultado ao minimizar e exibido novamente ao expandir, sem afetar o estado das demais seções
 
 ### Requirement: Barra de ferramentas superior com ícones e tooltips
-O sistema MUST exibir na barra de ferramentas superior (`QToolBar`) ícones limpos (`QIcon` gerados programaticamente via `QPainter` ou `QStyle`, sem depender de arquivos externos faltantes) e tooltips descritivos para as ferramentas de edição (pincel, borracha, balde, retângulo, círculo, triângulo, polígono, seleção) e ações de histórico (desfazer/refazer), substituindo botões de texto longo.
+O sistema MUST exibir na barra de ferramentas superior (`QToolBar`) ícones limpos (`QIcon` gerados programaticamente via `QPainter` ou `QStyle`, sem depender de arquivos externos faltantes) e tooltips descritivos para as ferramentas de edição (pincel, borracha, balde, retângulo, círculo, triângulo, polígono, seleção) e ações de histórico (desfazer/refazer), substituindo botões de texto longo. Os ícones em estado inativo MUST utilizar cor clara de alto contraste (ex.: `#D0D7DE`) para legibilidade sobre o fundo escuro, mantendo destaque visual distinto para o ícone da ferramenta ativa.
 
 #### Scenario: Ferramentas com ícones e tooltips válidos na toolbar
 - **WHEN** o usuário abre o `EditorMainWindow` e inspeciona a barra de ferramentas superior
 - **THEN** cada ferramenta de edição e ação de desfazer/refazer possui `QIcon` não nulo e tooltip descritivo não vazio
 
+#### Scenario: Contraste dos ícones inativos e destaque do ícone ativo
+- **WHEN** o usuário abre o `EditorMainWindow` sobre o tema escuro e alterna entre ferramentas na barra superior
+- **THEN** os ícones inativos são desenhados com cor clara de alto contraste legível sobre o fundo escuro e o botão da ferramenta ativa apresenta destaque visual distinto
+
 ### Requirement: Seletor das 5 camadas com controles de edição
-O sistema MUST permitir selecionar qualquer uma das 5 camadas e controlar sua visibilidade, opacidade e trava de edição, persistindo imediatamente `visivel`, `opacidade` e `travada` em `map_data["camadas"]`.
+O sistema MUST posicionar o seletor de camadas diretamente acima da paleta de tiles na barra lateral esquerda, apresentando uma barra horizontal compacta com **7 ícones** mutuamente exclusivos: as **5 camadas de tiles**, a **camada de Eventos** e a **camada de Colisão**, cada um com tooltip descritivo e destaque visual para o item ativo. Para as 5 camadas de tiles, o sistema MUST continuar permitindo controlar visibilidade, opacidade e trava de edição, persistindo imediatamente `visivel`, `opacidade` e `travada` em `map_data["camadas"]` e mantendo `canvas`, `minimap`, `layer_panel` e `event_inspector` sincronizados.
+
+#### Scenario: Barra de 7 ícones posicionada acima da paleta de tiles com tooltips
+- **WHEN** o usuário abre o `EditorMainWindow`
+- **THEN** a barra horizontal compacta com 7 ícones (5 camadas + Eventos + Colisão) está posicionada acima da paleta de tiles na barra lateral esquerda, todos os 7 ícones possuem tooltips descritivos e o item inicial ativo está visualmente destacado
+
+#### Scenario: Troca de camada e modos pelos 7 ícones
+- **WHEN** o usuário clica no ícone de uma das 5 camadas, depois no ícone de Eventos e depois no ícone de Colisão
+- **THEN** o editor ativa exclusivamente a camada ou modo clicado, atualiza o destaque do ícone ativo, limpa `canvas.selected_event_cell` ao sair de Eventos e mantém `canvas`, `minimap`, `layer_panel` e `event_inspector` sincronizados
 
 #### Scenario: Bloqueio de edição em camada travada
 - **WHEN** o usuário ativa a trava de edição em uma camada e tenta desenhar no canvas
@@ -138,15 +150,15 @@ O sistema MUST exibir um menu de contexto ao clicar com o botão direito em uma 
 - **THEN** uma cópia profunda do evento copiado é criada na posição clicada com um novo ID único, selecionada e exibida no `EventInspector`
 
 ### Requirement: Inspetor visual de evento e editor no-code de páginas
-O sistema MUST oferecer um inspetor visual com sprite, posição inicial (restrita aos limites do mapa e protegida contra sobrescrita de célula já ocupada por outro evento), direção, rota de movimento manual, páginas condicionais e construtor visual de comandos no-code em JSON, **permanecendo oculto contextualmente enquanto nenhum evento estiver selecionado** e sincronizando edições pendentes antes de salvar ou iniciar o teste rápido.
+O sistema MUST oferecer um inspetor visual com sprite, posição inicial (restrita aos limites do mapa e protegida contra sobrescrita de célula já ocupada por outro evento), direção, rota de movimento manual, páginas condicionais e construtor visual de comandos no-code em JSON, **permanecendo totalmente oculto e colapsado (`setVisible(False)`, sem ocupar espaço vertical na barra lateral esquerda, incluindo seu container/seção) enquanto nenhum evento estiver selecionado**, voltando a aparecer apenas quando um evento for selecionado ou criado na camada de Eventos e sincronizando edições pendentes antes de salvar ou iniciar o teste rápido.
 
-#### Scenario: Ocultamento automático ao desselecionar ou trocar de camada
-- **WHEN** o usuário possui um evento selecionado (com o `EventInspector` visível) e clica em um tile vazio ou troca de camada/sai do modo de eventos
-- **THEN** o `EventInspector` é ocultado automaticamente
+#### Scenario: Painel do inspetor totalmente oculto sem evento selecionado
+- **WHEN** o usuário abre o `EditorMainWindow` ou desseleciona um evento (clicando em célula vazia, deletando o evento ou trocando para uma camada de tiles/colisão)
+- **THEN** tanto o `EventInspector` quanto seu container/seção na barra lateral esquerda ficam com `isVisible() == False`, não ocupando espaço vertical na barra lateral
 
 #### Scenario: Exibição contextual ao selecionar evento
-- **WHEN** o usuário seleciona um evento existente ou cria um evento no modo de eventos
-- **THEN** o `EventInspector` torna-se visível com os dados do evento selecionado carregados
+- **WHEN** o usuário está na camada de Eventos e seleciona um evento existente ou cria um evento no canvas
+- **THEN** o container/seção e o `EventInspector` tornam-se visíveis (`isVisible() == True`) com os dados do evento selecionado carregados
 
 #### Scenario: Edição de comando no-code em JSON
 - **WHEN** o usuário adiciona um comando visual de alteração de variável em uma página do evento
@@ -182,11 +194,15 @@ O sistema MUST oferecer uma opção/diálogo "Redimensionar Mapa" na janela prin
 - **THEN** as dimensões do mapa ativo e o canvas permanecem inalterados
 
 ### Requirement: Paleta de tileset vertical baseada em PNG com rolagem
-O sistema MUST exibir na paleta do editor os recortes reais de um tileset PNG com largura fixa em múltiplos de `tamanho_tile` e altura dinâmica múltipla de `tamanho_tile`, usando barra de rolagem vertical (`QScrollArea`) quando a altura exceder a área visível.
+O sistema MUST exibir na paleta do editor (`TilesetPalette` e `AutotilePalette`) os recortes reais do PNG carregado em uma grade responsiva que calcula dinamicamente quantas colunas de tiles cabem na largura atual da barra lateral esquerda (ao abrir e ao redimensionar o `QSplitter` ou a janela), quebrando os tiles para baixo com rolagem exclusivamente vertical (`ScrollBarAlwaysOff` na horizontal, nunca expandindo horizontalmente), mantendo o mapeamento correto de `tile_id` para cada tile exibido.
+
+#### Scenario: Paleta responsiva sem rolagem horizontal ao redimensionar
+- **WHEN** o usuário redimensiona a largura da barra lateral esquerda via `QSplitter` ou redimensionamento da janela
+- **THEN** `TilesetPalette` e `AutotilePalette` mantêm a barra de rolagem horizontal desabilitada (`ScrollBarAlwaysOff`), recalculam dinamicamente o número de colunas conforme a largura disponível e quebram os tiles para baixo preservando a seleção correta de `tile_id`
 
 #### Scenario: Carregamento e exibição de tileset PNG válido
 - **WHEN** o editor carrega um mapa cujo `tileset_id` aponta para um PNG válido com dimensões múltiplas de `tamanho_tile`
-- **THEN** a paleta exibe os recortes fatiados por índice (`col = tile_id % cols`, `row = tile_id // cols`) com rolagem vertical e permite selecionar qualquer tile válido
+- **THEN** a paleta exibe os recortes fatiados por índice (`col = tile_id % png_cols`, `row = tile_id // png_cols`) organizados nas colunas dinâmicas atuais com rolagem vertical e permite selecionar qualquer tile válido
 
 #### Scenario: Fallback seguro quando o PNG não existe
 - **WHEN** o arquivo PNG referente ao `tileset_id` não existe ou falha ao carregar
@@ -223,7 +239,11 @@ O sistema MUST oferecer a ferramenta **Seleção** para cópia e colagem retangu
 O sistema MUST exibir um minimapa com a visão geral das camadas visíveis do mapa inteiro e um retângulo indicando a área realmente visível da viewport do `QScrollArea` combinada ao zoom e pan do canvas.
 
 ### Requirement: Modo opcional de autotile ao pintar
-O sistema MUST oferecer paleta/seleção separada para a **folha de autotile infinita na vertical** (`autotile_path`) em 64×64 com transparência RGBA e, quando o modo de autotile estiver ativo, aplicar a lógica de autotile exclusivamente quando o tile selecionado pertencer à folha de autotile (`tile_id >= AUTOTILE_ID_BASE`), aplicando o bitmask isolado por terreno ao pintar com clique, arraste contínuo ou retângulo, sem puxar tiles vizinhos de outros tipos. Quando o modo `Autotile` estiver ligado e um tile comum (`0..31`) estiver selecionado, o canvas MUST pintar o tile comum diretamente sem cair na faixa legada `TERRAIN_BASE_TILE_IDS`.
+O sistema MUST oferecer paleta/seleção separada para a **folha de autotile infinita na vertical** (`autotile_path`) em **32×32** com transparência RGBA e, quando o modo de autotile estiver ativo, aplicar a lógica de autotile exclusivamente quando o tile selecionado pertencer à folha de autotile (`tile_id >= AUTOTILE_ID_BASE`), aplicando o bitmask isolado por terreno ao pintar com clique, arraste contínuo ou retângulo, sem puxar tiles vizinhos de outros tipos. Quando o modo `Autotile` estiver ligado e um tile comum (`0..31`) estiver selecionado, o canvas MUST pintar o tile comum diretamente sem cair na faixa legada `TERRAIN_BASE_TILE_IDS`.
+
+#### Scenario: Paleta e autotile operam em 32×32 por padrão
+- **WHEN** o editor carrega um mapa novo padrão sem especificar `tamanho_tile`
+- **THEN** a paleta de tileset, a paleta de autotile e o canvas recortam e exibem tiles em `32×32` pixels
 
 #### Scenario: Autotile ligado com tile comum 0..31 não corrompe tileset comum
 - **WHEN** o usuário ativa o modo `Autotile`, seleciona um tile comum na faixa `0..31` e pinta no canvas ao lado de outros tiles comuns
@@ -238,10 +258,10 @@ O sistema MUST oferecer paleta/seleção separada para a **folha de autotile inf
 - **THEN** a paleta exibe barra de rolagem vertical e permite selecionar qualquer terreno disponível
 
 ### Requirement: Renderização RGBA com transparência real no editor
-O sistema MUST renderizar tilesets e folhas de autotile em 64×64 preservando o canal alfa (transparência real) no canvas do editor e no minimapa para elementos de sobreposição (árvores, arbustos, montanhas, cercas, telhados, decorações e bordas orgânicas).
+O sistema MUST renderizar tilesets e folhas de autotile em **32×32** preservando o canal alfa (transparência real) no canvas do editor e no minimapa para elementos de sobreposição (árvores, arbustos, montanhas, cercas, telhados, decorações e bordas orgânicas).
 
-#### Scenario: Camada superior com transparência exibe camada inferior
-- **WHEN** um tile RGBA com fundo transparente é pintado em uma camada acima de um tile de piso
+#### Scenario: Camada superior com transparência exibe camada inferior em 32×32
+- **WHEN** um tile RGBA `32×32` com fundo transparente é pintado em uma camada acima de um tile de piso
 - **THEN** os pixels transparentes do tile superior permitem visualizar o piso da camada inferior
 
 ### Requirement: Navegação e criação de mapas e submapas na árvore

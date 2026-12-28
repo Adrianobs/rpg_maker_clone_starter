@@ -20,13 +20,20 @@ from core.autotile import (
 from core.map_data import DEFAULT_TILE_SIZE, create_map
 
 
-def test_default_tile_size_is_64_and_legacy_valid() -> None:
-    mapa = create_map("m64", "Mapa 64", largura=4, altura=4)
-    assert mapa["tamanho_tile"] == 64
-    assert DEFAULT_TILE_SIZE == 64
+def test_default_tile_size_is_32_and_legacy_valid() -> None:
+    mapa = create_map("m32", "Mapa 32", largura=4, altura=4)
+    assert mapa["tamanho_tile"] == 32
+    assert DEFAULT_TILE_SIZE == 32
 
-    legado = create_map("m32", "Mapa 32", largura=4, altura=4, tamanho_tile=32)
-    assert legado["tamanho_tile"] == 32
+    for legacy_size in (16, 48, 64):
+        legado = create_map(
+            f"m{legacy_size}",
+            f"Mapa {legacy_size}",
+            largura=4,
+            altura=4,
+            tamanho_tile=legacy_size,
+        )
+        assert legado["tamanho_tile"] == legacy_size
 
 
 def test_vertical_autotile_addressing_unbounded() -> None:

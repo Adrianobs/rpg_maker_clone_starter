@@ -93,6 +93,8 @@ class EditorMainWindow(QMainWindow):
         self.layer_panel.sync_from_map_data(self.canvas.map_data)
 
         self.layer_panel.layer_selected.connect(self.canvas.set_active_layer)
+        self.layer_panel.events_mode_selected.connect(self._on_layer_panel_events_selected)
+        self.layer_panel.collision_mode_selected.connect(self._on_layer_panel_collision_selected)
         self.layer_panel.visibility_changed.connect(self._on_layer_visibility_changed)
         self.layer_panel.opacity_changed.connect(self._on_layer_opacity_changed)
         self.layer_panel.lock_changed.connect(self._on_layer_lock_changed)
@@ -208,14 +210,15 @@ class EditorMainWindow(QMainWindow):
         self.inspector_section = CollapsibleSection("Inspetor", self.inspector_panel)
 
         self.left_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.left_splitter.addWidget(self.layers_section)
         self.left_splitter.addWidget(self.palette_section)
         self.left_splitter.addWidget(self.map_tree_section)
-        self.left_splitter.addWidget(self.layers_section)
         self.left_splitter.addWidget(self.minimap_section)
         self.left_splitter.addWidget(self.inspector_section)
         self.left_splitter.setChildrenCollapsible(True)
         self.left_splitter.setMinimumWidth(260)
-        self.left_splitter.setSizes([240, 60, 160, 140, 300])
+        self.left_splitter.setSizes([95, 320, 120, 160, 0])
+        self._set_event_inspector_visible(has_selected_event)
 
         # Canvas central dentro de área rolável
         self.canvas_scroll = QScrollArea()
@@ -253,7 +256,9 @@ class EditorMainWindow(QMainWindow):
 
     def _install_space_pan_filters(self) -> None:
         for widget in (
+            self.layer_panel,
             self.layer_panel.layer_list,
+            *self.layer_panel.icon_buttons,
             self.map_tree_panel.tree,
             self.tileset_palette,
             self.tileset_palette.grid,
@@ -285,6 +290,33 @@ class EditorMainWindow(QMainWindow):
     def _build_toolbar(self) -> None:
         toolbar = QToolBar("Ferramentas", self)
         toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        toolbar.setStyleSheet(
+            """
+            QToolBar {
+                background-color: #1E2228;
+                border-bottom: 1px solid #30363D;
+                spacing: 4px;
+                padding: 2px 4px;
+            }
+            QToolButton {
+                color: #D0D7DE;
+                background-color: transparent;
+                border: 1px solid transparent;
+                border-radius: 4px;
+                padding: 4px;
+            }
+            QToolButton:hover {
+                background-color: #30363D;
+                border: 1px solid #484F58;
+            }
+            QToolButton:checked {
+                background-color: #1F6FEB;
+                border: 1px solid #58A6FF;
+                color: #FFFFFF;
+            }
+            """
+        )
+        self.main_toolbar = toolbar
         self.addToolBar(toolbar)
 
         self.tool_actions: dict[str, QAction] = {}
@@ -505,9 +537,30 @@ class EditorMainWindow(QMainWindow):
             layers[layer_index]["travada"] = bool(locked)
         self.canvas.update()
 
-    def _on_layer_selected(self, _layer_index: int) -> None:
+    def _on_layer_selected(self, layer_index: int) -> None:
+        if self.canvas.event_mode:
+            self.canvas.set_event_mode(False)
+        if self.canvas.collision_mode:
+            self.canvas.set_collision_mode(False)
         self.canvas.selected_event_cell = None
         self._on_canvas_event_selection_cleared()
+        self.layer_panel.set_active_layer(layer_index, emit=False)
+        self._update_inspector()
+
+    def _on_layer_panel_events_selected(self) -> None:
+        if self.canvas.collision_mode:
+            self.canvas.set_collision_mode(False)
+        self.canvas.set_event_mode(True)
+        self.layer_panel.set_events_mode_active(emit=False)
+        self._update_inspector()
+
+    def _on_layer_panel_collision_selected(self) -> None:
+        if self.canvas.event_mode:
+            self.canvas.set_event_mode(False)
+        self.canvas.selected_event_cell = None
+        self._on_canvas_event_selection_cleared()
+        self.canvas.set_collision_mode(True)
+        self.layer_panel.set_collision_mode_active(emit=False)
         self._update_inspector()
 
     def _on_canvas_map_changed(self) -> None:
@@ -521,23 +574,32 @@ class EditorMainWindow(QMainWindow):
             int(self.canvas.map_data.get("altura", 1)),
         )
         has_event = self.canvas.selected_event_cell is not None
-        self.event_inspector.setEnabled(has_event)
-        self.event_inspector.setVisible(has_event)
+        self._set_event_inspector_visible(has_event)
         current_key = self._tileset_key_for_map(self.canvas.map_data)
         if current_key != getattr(self, "_applied_tileset_key", None):
             self._apply_tileset_for_map(self.canvas.map_data)
 
+    def _set_event_inspector_visible(self, visible: bool) -> None:
+        self.event_inspector.setEnabled(visible)
+        self.event_inspector.setVisible(visible)
+        if hasattr(self, "inspector_section"):
+            self.inspector_section.setVisible(visible)
+            if visible:
+                self.inspector_section.set_collapsed(False)
+                sizes = self.left_splitter.sizes()
+                idx = self.left_splitter.indexOf(self.inspector_section)
+                if 0 <= idx < len(sizes) and sizes[idx] <= 0:
+                    sizes[idx] = 260
+                    self.left_splitter.setSizes(sizes)
+
     def _on_canvas_event_selected(self, event_data: dict[str, Any]) -> None:
-        self.inspector_section.set_collapsed(False)
-        self.event_inspector.setEnabled(True)
-        self.event_inspector.setVisible(True)
+        self._set_event_inspector_visible(True)
         self.event_inspector.load_event(event_data)
         self.event_inspector.updateGeometry()
         QApplication.processEvents()
 
     def _on_canvas_event_selection_cleared(self) -> None:
-        self.event_inspector.setEnabled(False)
-        self.event_inspector.setVisible(False)
+        self._set_event_inspector_visible(False)
 
     def edit_event_at(self, gx: int, gy: int) -> bool:
         """Seleciona o evento existente na célula e foca o EventInspector."""
@@ -604,9 +666,13 @@ class EditorMainWindow(QMainWindow):
         if hasattr(self, "event_mode_action"):
             with QSignalBlocker(self.event_mode_action):
                 self.event_mode_action.setChecked(enabled)
-        if not enabled:
+        if enabled:
+            self.layer_panel.set_events_mode_active(emit=False)
+        else:
             self.canvas.selected_event_cell = None
             self._on_canvas_event_selection_cleared()
+            if not self.canvas.collision_mode:
+                self.layer_panel.set_active_layer(self.canvas.active_layer, emit=False)
         self._update_inspector()
 
     @staticmethod
@@ -664,6 +730,12 @@ class EditorMainWindow(QMainWindow):
         if hasattr(self, "collision_mode_action"):
             with QSignalBlocker(self.collision_mode_action):
                 self.collision_mode_action.setChecked(enabled)
+        if enabled:
+            self.canvas.selected_event_cell = None
+            self._on_canvas_event_selection_cleared()
+            self.layer_panel.set_collision_mode_active(emit=False)
+        elif not self.canvas.event_mode:
+            self.layer_panel.set_active_layer(self.canvas.active_layer, emit=False)
         if hasattr(self, "tileset_palette") and hasattr(self, "collision_palette"):
             self._sync_palette_visibility()
             if not enabled:

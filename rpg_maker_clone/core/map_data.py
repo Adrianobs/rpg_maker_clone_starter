@@ -12,7 +12,7 @@ from jsonschema import Draft202012Validator
 from core.tileset import DEFAULT_TILESET_ID
 
 DEFAULT_SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schemas" / "map.schema.json"
-DEFAULT_TILE_SIZE = 64
+DEFAULT_TILE_SIZE = 32
 LAYER_COUNT = 5
 DEFAULT_LAYER_SPECS: tuple[tuple[str, str], ...] = (
     ("Chão", "abaixo_jogador"),

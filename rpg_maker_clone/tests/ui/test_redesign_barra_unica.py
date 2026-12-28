@@ -59,30 +59,30 @@ def test_collapsible_sections_independent_toggle(qtbot) -> None:
     window.show()
 
     sections = (
+        window.layers_section,
         window.palette_section,
         window.map_tree_section,
-        window.layers_section,
         window.minimap_section,
-        window.inspector_section,
     )
     for section in sections:
         assert not section.is_collapsed()
         assert section.content_area.isVisible()
+    assert not window.inspector_section.isVisible()
 
     # Minimiza apenas a seção de Minimapa
     qtbot.mouseClick(window.minimap_section.toggle_button, Qt.MouseButton.LeftButton)
     assert window.minimap_section.is_collapsed()
     assert not window.minimap_section.content_area.isVisible()
 
-    # Demais seções permanecem expandidas
+    # Demais seções visíveis permanecem expandidas
     for other in (
+        window.layers_section,
         window.palette_section,
         window.map_tree_section,
-        window.layers_section,
-        window.inspector_section,
     ):
         assert not other.is_collapsed()
         assert other.content_area.isVisible()
+    assert not window.inspector_section.isVisible()
 
     # Expande novamente
     qtbot.mouseClick(window.minimap_section.toggle_button, Qt.MouseButton.LeftButton)
@@ -107,18 +107,12 @@ def test_event_inspector_contextual_visibility(qtbot) -> None:
     assert window.event_inspector.isEnabled()
 
     # Trocar de camada oculta o EventInspector automaticamente
-    item_rect = window.layer_panel.layer_list.visualItemRect(
-        window.layer_panel.layer_list.item(1)
-    )
-    qtbot.mouseClick(
-        window.layer_panel.layer_list.viewport(),
-        Qt.MouseButton.LeftButton,
-        pos=item_rect.center(),
-    )
+    qtbot.mouseClick(window.layer_panel.layer_buttons[1], Qt.MouseButton.LeftButton)
     assert not window.event_inspector.isVisible()
     assert not window.event_inspector.isEnabled()
 
-    # Seleciona novamente o evento e sai do modo de eventos -> oculta automaticamente
+    # Reativa Modo Eventos, seleciona novamente o evento e sai do modo de eventos -> oculta automaticamente
+    qtbot.mouseClick(window.layer_panel.events_button, Qt.MouseButton.LeftButton)
     qtbot.mouseClick(window.canvas, Qt.MouseButton.LeftButton, pos=tile_pos)
     assert window.event_inspector.isVisible()
 

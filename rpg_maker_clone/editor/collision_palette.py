@@ -3,7 +3,16 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap, QPolygonF
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QIcon,
+    QPainter,
+    QPen,
+    QPixmap,
+    QPolygonF,
+    QResizeEvent,
+)
 from PySide6.QtWidgets import (
     QGridLayout,
     QLabel,
@@ -190,6 +199,9 @@ class CollisionPalette(QWidget):
         super().__init__(parent)
         self.selected_code: int = COLLISION_BLOCK_ALL
         self.buttons: dict[int, QToolButton] = {}
+        self._max_cols = max(1, cols)
+        self._display_cols = self._max_cols
+        self._ordered_buttons: list[QToolButton] = []
 
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(0, 0, 0, 0)
@@ -199,14 +211,16 @@ class CollisionPalette(QWidget):
         header.setAlignment(Qt.AlignmentFlag.AlignCenter)
         root_layout.addWidget(header)
 
-        scroll = QScrollArea(self)
-        scroll.setWidgetResizable(True)
-        grid_host = QWidget(scroll)
-        grid = QGridLayout(grid_host)
-        grid.setContentsMargins(4, 4, 4, 4)
-        grid.setSpacing(4)
+        self.scroll = QScrollArea(self)
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        grid_host = QWidget(self.scroll)
+        self._grid = QGridLayout(grid_host)
+        self._grid.setContentsMargins(4, 4, 4, 4)
+        self._grid.setSpacing(4)
 
-        for idx, (code, label) in enumerate(COLLISION_PALETTE_ENTRIES):
+        for code, label in COLLISION_PALETTE_ENTRIES:
             btn = QToolButton(grid_host)
             btn.setCheckable(True)
             btn.setIcon(QIcon(render_collision_icon(code, size=36)))
@@ -216,14 +230,29 @@ class CollisionPalette(QWidget):
             btn.setToolTip(f"{label} (código {code})")
             btn.setObjectName(f"collision_btn_{code}")
             btn.clicked.connect(lambda _checked=False, c=code: self.select_code(c))
-            row = idx // cols
-            col = idx % cols
-            grid.addWidget(btn, row, col)
             self.buttons[code] = btn
+            self._ordered_buttons.append(btn)
 
-        scroll.setWidget(grid_host)
-        root_layout.addWidget(scroll)
+        self._relayout_buttons(self._display_cols)
+        self.scroll.setWidget(grid_host)
+        root_layout.addWidget(self.scroll)
         self._sync_checked()
+
+    def _relayout_buttons(self, cols: int) -> None:
+        while self._grid.count():
+            self._grid.takeAt(0)
+        for idx, btn in enumerate(self._ordered_buttons):
+            self._grid.addWidget(btn, idx // cols, idx % cols)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        avail_w = self.scroll.viewport().width()
+        if avail_w > 0:
+            cell_w = 60
+            new_cols = max(1, min(self._max_cols, avail_w // cell_w))
+            if new_cols != self._display_cols:
+                self._display_cols = new_cols
+                self._relayout_buttons(new_cols)
 
     def _sync_checked(self) -> None:
         for code, btn in self.buttons.items():

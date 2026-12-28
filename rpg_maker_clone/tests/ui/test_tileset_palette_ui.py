@@ -23,7 +23,7 @@ from editor.tileset_palette import TilesetPalette
 
 def test_tileset_palette_carrega_png_e_seleciona_tile(qtbot) -> None:  # type: ignore[no-untyped-def]
     png_path = Path("assets") / "tilesets" / "tileset_padrao.png"
-    palette = TilesetPalette(tile_size=64, tileset_path=png_path)
+    palette = TilesetPalette(tile_size=DEFAULT_TILE_SIZE, tileset_path=png_path)
     qtbot.addWidget(palette)
 
     assert palette.is_fallback is False
@@ -40,7 +40,7 @@ def test_tileset_palette_carrega_png_e_seleciona_tile(qtbot) -> None:  # type: i
 
 def test_tileset_palette_fallback_sem_arquivo(qtbot, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     missing = tmp_path / "inexistente.png"
-    palette = TilesetPalette(tile_size=64, tileset_path=missing)
+    palette = TilesetPalette(tile_size=DEFAULT_TILE_SIZE, tileset_path=missing)
     qtbot.addWidget(palette)
 
     assert palette.is_fallback is True
@@ -224,21 +224,16 @@ def test_autotile_palette_integrated_paint_drag_rect_rgba_and_sync(
     )
     qtbot.mouseClick(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 0, 0))
 
-    # Seleciona camada 1 via clique real no LayerPanel e pinta tile RGBA (col=1, row=3 -> id=25)
-    layer1_rect = window.layer_panel.layer_list.visualItemRect(
-        window.layer_panel.layer_list.item(1)
-    )
-    qtbot.mouseClick(
-        window.layer_panel.layer_list.viewport(),
-        Qt.MouseButton.LeftButton,
-        pos=layer1_rect.center(),
-    )
+    # Seleciona camada 1 via clique real na barra de 7 ícones do LayerPanel e pinta tile RGBA (id=25)
+    qtbot.mouseClick(window.layer_panel.layer_buttons[1], Qt.MouseButton.LeftButton)
     assert window.canvas.active_layer == 1
 
+    palette_cols = window.tileset_palette.display_cols
+    chest_col, chest_row = 25 % palette_cols, 25 // palette_cols
     qtbot.mouseClick(
         window.tileset_palette.grid,
         Qt.MouseButton.LeftButton,
-        pos=_cell_center(ts, 1, 3),
+        pos=_cell_center(ts, chest_col, chest_row),
     )
     assert window.tileset_palette.selected_tile_id == 25
     qtbot.mouseClick(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 0, 0))
@@ -250,14 +245,14 @@ def test_autotile_palette_integrated_paint_drag_rect_rgba_and_sync(
     assert grass_pm is not None and chest_pm is not None
     grass_img = grass_pm.toImage()
     chest_img = chest_pm.toImage()
-    assert chest_img.pixelColor(3, 3).alpha() == 0
-    assert chest_img.pixelColor(30, 36).alpha() == 255
+    assert chest_img.pixelColor(2, 2).alpha() == 0
+    assert chest_img.pixelColor(15, 18).alpha() == 255
 
     canvas_img = window.canvas.grab().toImage()
     # Canto transparente do tile superior mostra exatamente a grama da camada inferior
-    assert canvas_img.pixelColor(3, 3) == grass_img.pixelColor(3, 3)
+    assert canvas_img.pixelColor(2, 2) == grass_img.pixelColor(2, 2)
     # Centro opaco do tile superior mostra o baú sobreposto
-    assert canvas_img.pixelColor(30, 36) == chest_img.pixelColor(30, 36)
+    assert canvas_img.pixelColor(15, 18) == chest_img.pixelColor(15, 18)
 
     minimap_img = window.minimap.grab().toImage()
     mm_cell_w = max(1, minimap_img.width() // mapa["largura"])
@@ -273,8 +268,8 @@ def test_autotile_palette_integrated_paint_drag_rect_rgba_and_sync(
     assert window.event_inspector.pos_x_spin.maximum() == mapa["largura"] - 1
     assert window.event_inspector.pos_y_spin.maximum() == mapa["altura"] - 1
 
-    # Novo submapa herda 64x64 e configure_map com autotile_path ausente entra em fallback seguro
-    sub = window.create_new_map(parent_id=window.active_map_id, nome="Submapa 64")
+    # Novo submapa herda 32x32 e configure_map com autotile_path ausente entra em fallback seguro
+    sub = window.create_new_map(parent_id=window.active_map_id, nome="Submapa 32")
     assert sub["tamanho_tile"] == DEFAULT_TILE_SIZE
     assert window.canvas.tile_size == DEFAULT_TILE_SIZE
     assert window.autotile_palette.is_fallback is False

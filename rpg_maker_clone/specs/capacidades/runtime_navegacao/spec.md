@@ -61,10 +61,10 @@ O sistema MUST monitorar loops infinitos em eventos, travamentos de renderizaç�
 - **THEN** o watchdog de integridade levanta `WatchdogViolation`
 
 ### Requirement: Carregamento e fatiamento de tileset PNG no runtime
-O sistema MUST carregar e fatiar tanto `tileset_path` quanto `autotile_path` em `64×64` (ou no `tamanho_tile` do mapa) preservando o canal alfa RGBA, validando dimensões múltiplas de `tamanho_tile` e resolvendo `tile_id >= AUTOTILE_ID_BASE` a partir da folha de autotile vertical, mantendo fallback seguro quando qualquer PNG estiver ausente.
+O sistema MUST carregar e fatiar tanto `tileset_path` quanto `autotile_path` em **32×32** (ou no `tamanho_tile` do mapa) preservando o canal alfa RGBA, validando dimensões múltiplas de `tamanho_tile` e resolvendo `tile_id >= AUTOTILE_ID_BASE` a partir da folha de autotile vertical, mantendo fallback seguro quando qualquer PNG estiver ausente.
 
-#### Scenario: Renderização headless de tileset e autotile RGBA em 64×64
-- **WHEN** o runtime executa com `SDL_VIDEODRIVER=dummy` carregando um mapa `64×64` com `tileset_path` e `autotile_path` RGBA válidos
+#### Scenario: Renderização headless de tileset e autotile RGBA em 32×32
+- **WHEN** o runtime executa com `SDL_VIDEODRIVER=dummy` carregando um mapa `32×32` com `tileset_path` e `autotile_path` RGBA válidos
 - **THEN** tiles comuns e autotiles são renderizados com transparência real nas 5 camadas e o processo encerra sem erro
 
 #### Scenario: Fallback seguro quando autotile_path está ausente

@@ -104,3 +104,34 @@ Registro de próximas mudanças planejadas em formato flexível (intenção e es
 - **Colisão direcional real no runtime:** Conectar `move_with_map_collision` em `runtime/__main__.py` e atualizar `_find_spawn_position` para aceitar células passáveis (`0`, `LVL_0` / direcionais), não apenas `== 0`.
 - **Segurança no autotile legado:** Evitar que `Autotile` ligado com tile comum `0..31` selecionado caia na faixa legada `TERRAIN_BASE_TILE_IDS` e corrompa o tileset comum.
 - **Limpeza de dívida técnica:** Remover ações/diálogos legados redundantes se não forem mais necessários (ou unificar com `MapConfigDialog`) e consolidar duplicações de `DEFAULT_LAYER_SPECS` e resolução de caminhos relativos de PNG.
+
+---
+
+## 14. 020-volta-para-32x32 (Concluído)
+- **Tipo / Capacidades:** `MODIFIED` em `core_dados` + `editor_interface` + `runtime_navegacao` + `assets/`
+- **Retorno para 32×32:** Alterar `DEFAULT_TILE_SIZE` de `64` para `32` em todo o projeto (`core/`, `editor/`, `runtime/`, `schemas/` e `scripts/generate_default_tileset.py`), garantindo que novos mapas, canvas, paleta, minimapa, colisão e runtime operem em **32×32** como padrão.
+- **Regeneração dos assets em 32×32:** Atualizar `scripts/generate_default_tileset.py` e regenerar os PNGs RGBA (`tileset_padrao.png` e `autotile_padrao.png`) na resolução 32×32.
+
+---
+
+## 15. 021-polimento-layout-editor (Concluído)
+- **Tipo / Capacidades:** `MODIFIED` em `editor_interface`
+- **Contraste dos ícones inativos:** Aumentar o contraste/cor dos ícones inativos da barra de ferramentas superior (ex.: cinza claro `#D0D7DE`) para que fiquem legíveis sobre o fundo escuro.
+- **Paleta de tiles responsiva (wrap vertical):** Calcular dinamicamente quantas colunas de tiles cabem na largura atual da barra lateral esquerda e quebrar os tiles para baixo (rolagem apenas vertical, nunca expandindo horizontalmente).
+- **Camadas em ícones acima dos tiles:** Mover o seletor de camadas para logo acima da paleta de tiles e substituí-lo por uma barra horizontal compacta com **7 ícones** (5 camadas + ícone da camada de Eventos + ícone da camada de Colisão), com tooltips.
+- **Inspetor de eventos totalmente oculto:** Garantir que o painel do Inspetor de Eventos fique totalmente oculto/colapsado (sem ocupar espaço vertical na barra) quando nenhum evento estiver selecionado.
+
+---
+
+## 16. 022-motor-autotile-e-ferramentas
+- **Tipo / Capacidades:** `MODIFIED` em `core_dados` + `ferramentas_desenho` + `editor_interface`
+- **Borracha recalculando vizinhos:** Ao apagar um tile de autotile com a borracha, recalcular automaticamente o bitmask dos vizinhos ortogonais e diagonais afetados.
+- **Ferramentas de forma em lote:** Nas ferramentas geométricas (círculo, retângulo, triângulo, polígono), rasterizar todos os tiles da forma primeiro e depois recalcular o bitmask de todos os tiles desenhados e seus vizinhos, evitando visual de "vários cliques isolados".
+- **Suporte a bordas/cantos diagonais:** Evoluir o cálculo de bitmask de autotile para considerar vizinhança diagonal/cantos internos quando dois tiles do mesmo terreno se tocam pela quina.
+
+---
+
+## 17. 023-paleta-unificada-e-gerador-autotiles
+- **Tipo / Capacidades:** `MODIFIED` em `editor_interface` + `core_dados` + `assets/`
+- **Paleta unificada (Autotiles primeiro, Fixos depois):** Unificar a seleção de autotiles e tiles comuns em uma única paleta contínua: exibir primeiro **1 ícone representante por terreno de autotile** (sem listar os 16 blocos internos repetidos do bitmask) e, logo abaixo, os tiles fixos.
+- **Reorganização do gerador Python (`scripts/generate_default_tileset.py`):** Concentrar na folha de autotile os terrenos e vegetações que se beneficiam de conexão/variação (grama, água, areia, terra, estradas, paredes, telhados, árvores, arbustos, flores), deixando nos tiles fixos apenas objetos únicos (portas, baús, janelas, móveis, chaminés e decorações pontuais), tudo em PNG RGBA com transparência real.

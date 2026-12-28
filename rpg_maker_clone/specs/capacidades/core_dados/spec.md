@@ -3,18 +3,18 @@
 ## Requirements
 
 ### Requirement: Persistência de mapa com 5 camadas
-O sistema MUST criar, salvar e carregar mapas em UTF-8 com `tamanho_tile = 64` por padrão (mantendo compatibilidade retroativa no schema para `16`, `32`, `48` e `64`), contendo exatamente 5 camadas, adotando em novos mapas o `tileset_id` padrão `"tileset_padrao"`, mantendo `DEFAULT_LAYER_SPECS` consolidado como fonte única de verdade em `core/map_data.py`, centralizando a resolução de caminhos relativos de PNG (`tileset_path`, `autotile_path`, `tileset_id`) em `core/tileset.py` utilizando `pathlib.Path`, e adotando o padrão de profundidade: 2 camadas `abaixo_jogador`, 1 camada `mesma_altura` e 2 camadas `acima_jogador`. O sistema MUST rejeitar arquivos fora do schema com erro explícito.
+O sistema MUST criar, salvar e carregar mapas em UTF-8 com `tamanho_tile = 32` por padrão (mantendo compatibilidade retroativa no schema para `16`, `32`, `48` e `64`), contendo exatamente 5 camadas, adotando em novos mapas o `tileset_id` padrão `"tileset_padrao"`, mantendo `DEFAULT_LAYER_SPECS` consolidado como fonte única de verdade em `core/map_data.py`, centralizando a resolução de caminhos relativos de PNG (`tileset_path`, `autotile_path`, `tileset_id`) em `core/tileset.py` utilizando `pathlib.Path`, e adotando o padrão de profundidade: 2 camadas `abaixo_jogador`, 1 camada `mesma_altura` e 2 camadas `acima_jogador`. O sistema MUST rejeitar arquivos fora do schema com erro explícito.
 
 #### Scenario: Resolução consistente de caminhos relativos de PNG
 - **WHEN** um caminho relativo ou absoluto de tileset/autotile PNG é resolvido via `core/tileset.py`
 - **THEN** o caminho retornado é um `pathlib.Path` consistente reutilizável igualmente por `editor/` e `runtime/`
 
-#### Scenario: Novo mapa usa tamanho_tile 64 por padrão
+#### Scenario: Novo mapa usa tamanho_tile 32 por padrão
 - **WHEN** um novo mapa é criado em `core/map_data.py` sem especificar `tamanho_tile`
-- **THEN** o mapa retornado possui `tamanho_tile == 64` e é válido em `schemas/map.schema.json`
+- **THEN** o mapa retornado possui `tamanho_tile == 32` e é válido em `schemas/map.schema.json`
 
 #### Scenario: Compatibilidade retroativa com mapas legados
-- **WHEN** um mapa legado com `tamanho_tile == 32` (ou `16`/`48`) é validado
+- **WHEN** um mapa legado com `tamanho_tile == 64` (ou `16`/`48`) é validado
 - **THEN** o mapa continua sendo aceito por `schemas/map.schema.json`
 
 #### Scenario: Profundidade padrão em novos mapas
