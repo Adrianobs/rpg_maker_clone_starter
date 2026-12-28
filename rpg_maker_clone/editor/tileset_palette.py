@@ -14,6 +14,8 @@ from core.tileset import (
     validate_tileset_dimensions,
 )
 
+ROOT_DIR = Path(__file__).resolve().parent.parent
+
 
 class QtTilesetCache:
     """Carrega um PNG de tileset em ``QPixmap`` e mantém cache de recortes."""
@@ -37,6 +39,10 @@ class QtTilesetCache:
         if path is None:
             return False
         file_path = Path(path)
+        if not file_path.is_file() and not file_path.is_absolute():
+            repo_candidate = ROOT_DIR / file_path
+            if repo_candidate.is_file():
+                file_path = repo_candidate
         if not file_path.is_file():
             return False
 
@@ -215,6 +221,7 @@ class TilesetPalette(QScrollArea):
         self.grid._update_size()
         if self.grid.selected_tile_id >= self.grid.total_tiles:
             self.grid.selected_tile_id = 0
+            self.tile_selected.emit(0)
         self.grid.update()
         return loaded
 

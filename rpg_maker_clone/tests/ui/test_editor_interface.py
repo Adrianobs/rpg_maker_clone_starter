@@ -218,3 +218,40 @@ def test_canvas_circle_drag_preview_and_confirm(qtbot) -> None:
     assert window.canvas.preview_points == []
     assert grid[5][5] == 8
     assert grid[5][7] == 8
+
+
+def test_canvas_pencil_fast_drag_interpolates_cells_and_rectangle_clamps_border(qtbot) -> None:
+    """Regressão: arraste rápido do pincel interpola células e retângulo fora da borda limita."""
+    window = EditorMainWindow()
+    qtbot.addWidget(window)
+    window.show()
+
+    canvas = window.canvas
+    ts = canvas.tile_size
+    grid = canvas.map_data["camadas"][0]["dados"]
+
+    window.select_tool("pencil")
+    canvas.set_active_tile_id(9)
+    # Salto direto de (1, 1) para (5, 1) em único mouseMove
+    qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 1, 1))
+    qtbot.mouseMove(canvas, pos=_cell_center(ts, 5, 1))
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 5, 1))
+
+    for x in range(1, 6):
+        assert grid[1][x] == 9
+
+    assert canvas.undo() is True
+    for x in range(1, 6):
+        assert grid[1][x] == EMPTY_TILE
+
+    # Retângulo arrastado além da borda direita/inferior do mapa (16x12) limita a (15, 11)
+    window.select_tool("rectangle")
+    canvas.set_active_tile_id(5)
+    qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 13, 10))
+    outside_pos = QPoint(20 * ts, 15 * ts)
+    qtbot.mouseMove(canvas, pos=outside_pos)
+    assert len(canvas.preview_points) == 4
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=outside_pos)
+
+    assert grid[10][13] == 5
+    assert grid[11][15] == 5

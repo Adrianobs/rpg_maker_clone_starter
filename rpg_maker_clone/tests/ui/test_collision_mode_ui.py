@@ -53,3 +53,60 @@ def test_collision_mode_pencil_eraser_and_rectangle_preserve_layers(qtbot: QtBot
 
     # Camadas visuais permaneceram intactas
     assert canvas.map_data["camadas"] == camadas_antes
+
+
+def test_collision_mode_toolbar_mutual_exclusion_shift_erase_and_undo_redo(qtbot: QtBot) -> None:
+    """Regressão: exclusão mútua na toolbar, Shift+borracha em colisão e Ctrl+Z / Ctrl+Y."""
+    window = EditorMainWindow()
+    qtbot.addWidget(window)
+    window.show()
+    canvas = window.canvas
+    ts = canvas.tile_size
+
+    # Pinta tile antes de entrar em colisão
+    canvas.set_active_tile_id(4)
+    qtbot.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 0, 0))
+
+    # Alternância mútua entre Modo Eventos e Editar Colisão nos QActions da toolbar
+    window.event_mode_action.setChecked(True)
+    assert window.event_mode_action.isChecked() is True
+    assert window.collision_mode_action.isChecked() is False
+
+    window.collision_mode_action.setChecked(True)
+    assert window.collision_mode_action.isChecked() is True
+    assert window.event_mode_action.isChecked() is False
+    assert canvas.event_mode is False
+
+    # Retângulo de colisão (1,1)..(3,2)
+    window.select_tool("rectangle")
+    qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 1, 1))
+    qtbot.mouseMove(canvas, pos=_cell_center(ts, 3, 2))
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 3, 2))
+    assert canvas.map_data["colisao"][1][1] == 1
+    assert canvas.map_data["colisao"][2][3] == 1
+
+    # Shift + Borracha apaga sub-retângulo (2,1)..(3,2)
+    window.select_tool("eraser")
+    qtbot.mousePress(
+        canvas,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.ShiftModifier,
+        pos=_cell_center(ts, 2, 1),
+    )
+    qtbot.mouseMove(canvas, pos=_cell_center(ts, 3, 2))
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 3, 2))
+    assert canvas.map_data["colisao"][1][1] == 1
+    assert canvas.map_data["colisao"][1][2] == 0
+    assert canvas.map_data["colisao"][2][3] == 0
+
+    # Ctrl+Z desfaz primeiro o apagamento de colisão, depois o retângulo de colisão, preservando o tile (0,0)
+    qtbot.keyClick(canvas, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert canvas.map_data["colisao"][2][3] == 1
+    assert canvas.map_data["camadas"][0]["dados"][0][0] == 4
+
+    qtbot.keyClick(canvas, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert canvas.map_data["colisao"][1][1] == 0
+    assert canvas.map_data["camadas"][0]["dados"][0][0] == 4
+
+    qtbot.keyClick(canvas, Qt.Key.Key_Y, Qt.KeyboardModifier.ControlModifier)
+    assert canvas.map_data["colisao"][1][1] == 1

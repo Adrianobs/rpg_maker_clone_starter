@@ -140,3 +140,63 @@ def test_event_mode_select_edit_save_inplace_and_reopen(qtbot) -> None:
     assert inspector.sprite_input.text() == "assets/sprites/mercador_vip.png"
     assert inspector.direction_combo.currentText() == "up"
     assert inspector.commands_list.count() == 2
+
+
+def test_event_inspector_prevents_phantom_event_and_protects_occupied_cell(qtbot) -> None:
+    """Regressão: sem seleção não cria evento fantasma e mover posição não apaga outro evento."""
+    window = EditorMainWindow()
+    qtbot.addWidget(window)
+    window.show()
+    ts = window.canvas.tile_size
+
+    # Antes de selecionar evento, inspetor fica desabilitado e mapa não tem eventos fantasmas
+    assert window.event_inspector.isEnabled() is False
+    assert window.canvas.map_data["eventos"] == []
+
+    # Cria dois eventos distintos em (1, 2) e (2, 2)
+    window.event_mode_action.setChecked(True)
+    qtbot.mouseClick(
+        window.canvas,
+        Qt.MouseButton.LeftButton,
+        pos=QPoint(1 * ts + ts // 2, 2 * ts + ts // 2),
+    )
+    window.event_inspector.id_input.setText("ev_a")
+    qtbot.mouseClick(window.event_inspector.save_button, Qt.MouseButton.LeftButton)
+
+    qtbot.mouseClick(
+        window.canvas,
+        Qt.MouseButton.LeftButton,
+        pos=QPoint(2 * ts + ts // 2, 2 * ts + ts // 2),
+    )
+    window.event_inspector.id_input.setText("ev_b")
+    qtbot.mouseClick(window.event_inspector.save_button, Qt.MouseButton.LeftButton)
+
+    # Seleciona ev_a em (1, 2) e tenta movê-lo para (2, 2) já ocupado por ev_b
+    qtbot.mouseClick(
+        window.canvas,
+        Qt.MouseButton.LeftButton,
+        pos=QPoint(1 * ts + ts // 2, 2 * ts + ts // 2),
+    )
+    window.event_inspector.pos_x_spin.setValue(2)
+    qtbot.mouseClick(window.event_inspector.save_button, Qt.MouseButton.LeftButton)
+
+    assert window.canvas.events[(1, 2)]["id"] == "ev_a"
+    assert window.canvas.events[(2, 2)]["id"] == "ev_b"
+    assert len(window.canvas.map_data["eventos"]) == 2
+
+
+def test_layer_panel_syncs_visibility_opacity_and_lock_into_map_data(qtbot) -> None:
+    """Regressão: controles do LayerPanel gravam visivel, opacidade e travada em map_data."""
+    window = EditorMainWindow()
+    qtbot.addWidget(window)
+    window.show()
+
+    window.layer_panel.layer_list.setCurrentRow(2)
+    window.layer_panel.visible_checkbox.setChecked(False)
+    window.layer_panel.opacity_slider.setValue(60)
+    window.layer_panel.locked_checkbox.setChecked(True)
+
+    camada_2 = window.canvas.map_data["camadas"][2]
+    assert camada_2["visivel"] is False
+    assert camada_2["opacidade"] == 0.6
+    assert camada_2["travada"] is True

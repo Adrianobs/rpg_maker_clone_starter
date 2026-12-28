@@ -9,6 +9,7 @@ import pytest
 from jsonschema import ValidationError
 
 from core.map_data import create_map, load_map, save_map
+from core.tileset import DEFAULT_TILESET_ID, resolve_tileset_path
 
 
 def test_create_map_has_five_layers_and_dimensions() -> None:
@@ -114,3 +115,9 @@ def test_load_legacy_map_without_collision_and_without_mesma_altura(tmp_path: Pa
     recarregado = load_map(arquivo)
     assert "colisao" not in recarregado
     assert recarregado["camadas"][2]["posicao_vertical"] == "abaixo_jogador"
+
+
+def test_create_map_default_tileset_resolves_to_existing_png() -> None:
+    mapa = create_map("padrao_ts", "Mapa Tileset Padrão", largura=8, altura=6)
+    assert mapa["tileset_id"] == DEFAULT_TILESET_ID
+    assert resolve_tileset_path(mapa["tileset_id"]).is_file()

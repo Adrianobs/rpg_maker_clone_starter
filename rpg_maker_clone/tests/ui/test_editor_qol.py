@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
 
 from core.autotile import BIT_EAST, BIT_WEST, TERRAIN_BASE_TILE_IDS, select_autotile_id
 from core.drawing_tools import EMPTY_TILE
 from editor.main_window import EditorMainWindow
 from editor.map_canvas import create_empty_map
+
+
+def _cell_center(tile_size: int, gx: int, gy: int) -> QPoint:
+    return QPoint(gx * tile_size + tile_size // 2, gy * tile_size + tile_size // 2)
 
 
 def test_eyedropper_active_layer_and_fallback(qtbot) -> None:
@@ -124,3 +128,150 @@ def test_canvas_autotile_mode(qtbot) -> None:
     grid = map_data["camadas"][0]["dados"]
     assert grid[1][1] == select_autotile_id("grama", BIT_EAST)
     assert grid[1][2] == select_autotile_id("grama", BIT_WEST)
+
+
+def test_real_mouse_eyedropper_right_click_alt_click_and_hidden_layer(qtbot) -> None:
+    """Regressão: conta-gotas via clique direito e Alt+clique ignora camadas ocultas."""
+    window = EditorMainWindow()
+    qtbot.addWidget(window)
+    window.show()
+    ts = window.canvas.tile_size
+
+    window.canvas.map_data["camadas"][0]["dados"][1][1] = 5
+    window.canvas.map_data["camadas"][2]["dados"][2][2] = 9
+    window.canvas.map_data["camadas"][4]["dados"][2][2] = 14
+
+    # Clique direito copia tile 5 da camada ativa 0
+    qtbot.mouseClick(window.canvas, Qt.MouseButton.RightButton, pos=_cell_center(ts, 1, 1))
+    assert window.canvas.active_tile_id == 5
+    assert window.tileset_palette.selected_tile_id == 5
+
+    # Oculta camada 4 no LayerPanel -> Alt+clique em (2, 2) deve pegar tile 9 da camada 2 visível
+    window.layer_panel.layer_list.setCurrentRow(4)
+    window.layer_panel.visible_checkbox.setChecked(False)
+    window.layer_panel.layer_list.setCurrentRow(0)
+
+    qtbot.mouseClick(
+        window.canvas,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.AltModifier,
+        pos=_cell_center(ts, 2, 2),
+    )
+    assert window.canvas.active_tile_id == 9
+    assert window.tileset_palette.selected_tile_id == 9
+
+
+def test_real_keyboard_shortcuts_via_keyclick_and_safe_in_line_edit(qtbot) -> None:
+    """Regressão: G, B, E, F, Ctrl+Z e Ctrl+Y funcionam com keyClick sem interferir em QLineEdit."""
+    window = EditorMainWindow()
+    qtbot.addWidget(window)
+    window.show()
+    canvas = window.canvas
+    ts = canvas.tile_size
+
+    canvas.setFocus()
+    qtbot.keyClick(canvas, Qt.Key.Key_G)
+    assert canvas.show_grid is False
+    assert window.grid_action.isChecked() is False
+
+    qtbot.keyClick(canvas, Qt.Key.Key_E)
+    assert canvas.tool == "eraser"
+    qtbot.keyClick(canvas, Qt.Key.Key_F)
+    assert canvas.tool == "bucket"
+    qtbot.keyClick(canvas, Qt.Key.Key_B)
+    assert canvas.tool == "pencil"
+
+    canvas.set_active_tile_id(6)
+    qtbot.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 2, 2))
+    assert canvas.map_data["camadas"][0]["dados"][2][2] == 6
+
+    qtbot.keyClick(canvas, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert canvas.map_data["camadas"][0]["dados"][2][2] == EMPTY_TILE
+
+    qtbot.keyClick(canvas, Qt.Key.Key_Y, Qt.KeyboardModifier.ControlModifier)
+    assert canvas.map_data["camadas"][0]["dados"][2][2] == 6
+
+    # Digitar B/E/F/G em um campo de texto do inspetor não deve trocar ferramenta nem grade
+    window.event_mode_action.setChecked(True)
+    qtbot.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 1, 1))
+    window.event_inspector.cmd_value_input.setFocus()
+    qtbot.keyClicks(window.event_inspector.cmd_value_input, "Bem-vindo fogo")
+    assert window.event_inspector.cmd_value_input.text() == "Bem-vindo fogo"
+    assert canvas.event_mode is True
+    assert canvas.show_grid is False
+
+
+def test_real_select_tool_ctrl_c_ctrl_v_multilayer_and_space_pan(qtbot) -> None:
+    """Regressão: ferramenta Seleção + Ctrl+C / Ctrl+V via mouse/teclado e Espaço+pan."""
+    window = EditorMainWindow()
+    qtbot.addWidget(window)
+    window.show()
+    canvas = window.canvas
+    ts = canvas.tile_size
+
+    canvas.map_data["camadas"][0]["dados"][0][0] = 3
+    canvas.map_data["camadas"][1]["dados"][1][1] = 7
+    canvas.map_data["camadas"][2]["dados"][0][1] = 11
+
+    # Trava camada 2 para garantir que a colagem respeite camadas travadas
+    window.layer_panel.layer_list.setCurrentRow(2)
+    window.layer_panel.locked_checkbox.setChecked(True)
+    window.layer_panel.layer_list.setCurrentRow(0)
+
+    # Seleciona região (0,0)..(1,1) com a ferramenta Seleção na toolbar
+    window.tool_actions["select"].trigger()
+    assert canvas.tool == "select"
+
+    qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 0, 0))
+    qtbot.mouseMove(canvas, pos=_cell_center(ts, 1, 1))
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 1, 1))
+    assert canvas.selection_rect == (0, 0, 1, 1)
+
+    qtbot.keyClick(canvas, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+    qtbot.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 4, 3))
+    qtbot.keyClick(canvas, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+
+    assert canvas.map_data["camadas"][0]["dados"][3][4] == 3
+    assert canvas.map_data["camadas"][1]["dados"][4][5] == 7
+    assert canvas.map_data["camadas"][2]["dados"][3][5] == EMPTY_TILE  # camada 2 travada
+
+    qtbot.keyClick(canvas, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert canvas.map_data["camadas"][0]["dados"][3][4] == EMPTY_TILE
+    assert canvas.map_data["camadas"][1]["dados"][4][5] == EMPTY_TILE
+
+    # Espaço + arraste faz pan mesmo quando o foco estava na lista de camadas
+    window.select_tool("pencil")
+    window.layer_panel.layer_list.setFocus()
+    qtbot.keyPress(window.layer_panel.layer_list, Qt.Key.Key_Space)
+    qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 2, 2))
+    qtbot.mouseMove(canvas, pos=_cell_center(ts, 3, 3))
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 3, 3))
+    qtbot.keyRelease(canvas, Qt.Key.Key_Space)
+
+    assert canvas.pan_offset.x() != 0.0
+    assert canvas.map_data["camadas"][0]["dados"][2][2] == EMPTY_TILE
+
+
+def test_autotile_continuous_drag_updates_neighbors_and_single_undo(qtbot) -> None:
+    """Regressão: arrastar o pincel com Autotile ativo atualiza vizinhos em todo o traço."""
+    window = EditorMainWindow()
+    qtbot.addWidget(window)
+    window.show()
+    canvas = window.canvas
+    ts = canvas.tile_size
+
+    window.autotile_action.setChecked(True)
+    canvas.set_active_tile_id(TERRAIN_BASE_TILE_IDS["grama"])
+
+    qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 1, 2))
+    qtbot.mouseMove(canvas, pos=_cell_center(ts, 2, 2))
+    qtbot.mouseMove(canvas, pos=_cell_center(ts, 3, 2))
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 3, 2))
+
+    grid = canvas.map_data["camadas"][0]["dados"]
+    assert grid[2][1] == select_autotile_id("grama", BIT_EAST)
+    assert grid[2][2] == select_autotile_id("grama", BIT_WEST | BIT_EAST)
+    assert grid[2][3] == select_autotile_id("grama", BIT_WEST)
+
+    qtbot.keyClick(canvas, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert (grid[2][1], grid[2][2], grid[2][3]) == (EMPTY_TILE, EMPTY_TILE, EMPTY_TILE)

@@ -114,3 +114,18 @@ def test_resize_map_preserves_collision_matrix_on_expand_and_shrink() -> None:
     assert shrunk["colisao"][0][0] == 1
     assert shrunk["colisao"][1][2] == 1
     validate_map_data(shrunk)
+
+
+def test_resize_map_prunes_out_of_bounds_events_when_shrinking() -> None:
+    mapa = create_map("m_ev", "Mapa Eventos", largura=8, altura=8)
+    mapa["eventos"] = [
+        {"id": "dentro", "position": [2, 2], "pages": []},
+        {"id": "borda_fora_x", "position": [4, 1], "pages": []},
+        {"id": "fora_xy", "position": [7, 6], "pages": []},
+    ]
+
+    shrunk = resize_map(mapa, nova_largura=4, nova_altura=3)
+    assert [ev["id"] for ev in shrunk["eventos"]] == ["dentro"]
+    # Mapa original permanece intacto
+    assert len(mapa["eventos"]) == 3
+    validate_map_data(shrunk)

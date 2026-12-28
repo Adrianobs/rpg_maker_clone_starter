@@ -10,7 +10,7 @@ O sistema MUST exibir uma janela principal em `PySide6` usando `QSplitter` com p
 - **THEN** as larguras dos painéis são atualizadas sem colapsar ou quebrar o layout da janela
 
 ### Requirement: Seletor das 5 camadas com controles de edição
-O sistema MUST permitir selecionar qualquer uma das 5 camadas e controlar sua visibilidade, opacidade e trava de edição.
+O sistema MUST permitir selecionar qualquer uma das 5 camadas e controlar sua visibilidade, opacidade e trava de edição, persistindo imediatamente `visivel`, `opacidade` e `travada` em `map_data["camadas"]`.
 
 #### Scenario: Bloqueio de edição em camada travada
 - **WHEN** o usuário ativa a trava de edição em uma camada e tenta desenhar no canvas
@@ -70,7 +70,7 @@ O sistema MUST permitir alternar para um modo de edição de eventos sobreposto 
 - **THEN** o evento existente é selecionado (sem criar duplicata) e seus dados atuais (sprite, posição, direção, rota de movimento, páginas condicionais e comandos) são carregados no inspetor
 
 ### Requirement: Inspetor visual de evento e editor no-code de páginas
-O sistema MUST oferecer um inspetor visual com sprite, posição inicial, direção, rota de movimento manual, páginas condicionais e construtor visual de comandos no-code em JSON, permitindo tanto configurar novos eventos quanto editar e salvar alterações em eventos existentes.
+O sistema MUST oferecer um inspetor visual com sprite, posição inicial (restrita aos limites do mapa e protegida contra sobrescrita de célula já ocupada por outro evento), direção, rota de movimento manual, páginas condicionais e construtor visual de comandos no-code em JSON, permanecendo desabilitado enquanto nenhum evento estiver selecionado e sincronizando edições pendentes antes de salvar ou iniciar o teste rápido.
 
 #### Scenario: Edição de comando no-code em JSON
 - **WHEN** o usuário adiciona um comando visual de alteração de variável em uma página do evento
@@ -95,7 +95,7 @@ O sistema MUST permitir acionar o teste rápido no `editor/`, salvando o mapa e 
 - **THEN** o mapa e as variáveis atuais são salvos em JSON UTF-8 e o runtime é iniciado em subprocesso isolado apontando para os arquivos salvos
 
 ### Requirement: Ação e diálogo para redimensionar o mapa ativo
-O sistema MUST oferecer uma opção/diálogo "Redimensionar Mapa" na janela principal do editor permitindo ao usuário informar nova largura e altura (inteiros >= 1). Ao confirmar, o editor MUST aplicar o redimensionamento via `core/map_data.py` e atualizar o canvas (e o estado/histórico do mapa, se aplicável).
+O sistema MUST oferecer uma opção/diálogo "Redimensionar Mapa" na janela principal do editor permitindo ao usuário informar nova largura e altura (inteiros >= 1). Ao confirmar, o editor MUST aplicar o redimensionamento via `core/map_data.py`, atualizar `map_data` in-place (preservando referências), sincronizar geometria/rolagem do canvas, minimapa, painel de camadas e inspetor de eventos, e registrar a operação no `UndoRedoStack` para suporte a `Ctrl+Z` e `Ctrl+Y`.
 
 #### Scenario: Confirmar redimensionamento no editor
 - **WHEN** o usuário aciona "Redimensionar Mapa", informa nova largura e altura válidas e confirma o diálogo
@@ -124,7 +124,7 @@ O sistema MUST desenhar os tiles das 5 camadas no canvas do editor usando os rec
 - **THEN** o canvas exibe o recorte real correspondente àquele `tile_id` na célula pintada
 
 ### Requirement: Modo de edição visual de colisão no editor
-O sistema MUST oferecer uma ação/modo **Editar Colisão** no `editor/` que exibe um overlay semitransparente sobre células bloqueadas e permite pintar/apagar a matriz `colisao` com `lápis`, `borracha` e `retângulo` sem alterar as 5 camadas visuais de tiles.
+O sistema MUST oferecer uma ação/modo **Editar Colisão** (mutuamente exclusiva na barra de ferramentas com **Modo Eventos**) no `editor/` que exibe um overlay semitransparente sobre células bloqueadas, permite pintar/apagar a matriz `colisao` com `lápis`, `borracha`, `Shift + borracha` (retangular) e `retângulo` sem alterar as 5 camadas visuais de tiles, e suporta desfazer/refazer no histórico.
 
 #### Scenario: Pintar e apagar colisão sem alterar tiles
 - **WHEN** o usuário ativa **Editar Colisão** e usa `lápis`, `borracha` ou `retângulo` sobre células do canvas
@@ -136,11 +136,11 @@ O sistema MUST permitir copiar o tile sob o cursor no canvas usando clique com o
 ### Requirement: Zoom e Pan no canvas
 O sistema MUST suportar zoom via `Ctrl + roda do mouse` com limites seguros de escala e navegação (pan) arrastando com o botão do meio do mouse ou `Espaço + arraste`.
 
-### Requirement: Grade alternável e atalhos de teclado
-O sistema MUST oferecer atalhos de teclado no editor: `G` para alternar a visibilidade da grade, `B` para pincel, `E` para borracha, `F` para balde, `Ctrl+Z` para desfazer e `Ctrl+Y` para refazer.
+### Requirement: Grade alternável, seleção retangular e atalhos de teclado
+O sistema MUST oferecer a ferramenta **Seleção** para cópia e colagem retangular multicamada e os atalhos de teclado no editor (`G` para grade, `B` para pincel, `E` para borracha, `F` para balde, `Ctrl+C` para copiar região, `Ctrl+V` para colar região, `Ctrl+Z` para desfazer e `Ctrl+Y` para refazer), sem interceptar teclas simples durante digitação em campos de texto.
 
 ### Requirement: Minimapa / Visão geral do mapa
-O sistema MUST exibir um minimapa com a visão geral do mapa inteiro e um retângulo indicando a área visível atual do canvas.
+O sistema MUST exibir um minimapa com a visão geral das camadas visíveis do mapa inteiro e um retângulo indicando a área realmente visível da viewport do `QScrollArea` combinada ao zoom e pan do canvas.
 
 ### Requirement: Modo opcional de autotile ao pintar
-O sistema MUST oferecer um modo opcional no editor que, quando ativado, usa o cálculo de autotile de `core/` para ajustar automaticamente bordas e cantos ao pintar grama, água ou estrada.
+O sistema MUST oferecer um modo opcional no editor que, quando ativado, usa o cálculo de autotile de `core/` para ajustar automaticamente bordas e cantos ao pintar grama, água ou estrada tanto por clique quanto durante o arraste contínuo do pincel.

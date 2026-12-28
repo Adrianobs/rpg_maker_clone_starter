@@ -8,6 +8,7 @@ import pytest
 
 from core.drawing_tools import (
     EMPTY_TILE,
+    CollisionChange,
     UndoRedoStack,
     apply_bucket,
     apply_circle,
@@ -16,8 +17,9 @@ from core.drawing_tools import (
     apply_polygon,
     apply_rectangle,
     apply_triangle,
+    bresenham_line,
 )
-from core.map_data import create_map
+from core.map_data import create_map, resize_map
 
 
 def test_pencil_and_eraser_only_active_layer() -> None:
@@ -143,3 +145,45 @@ def test_invalid_layer_index_raises() -> None:
     map_data = create_map("m8", "CamadaInvalida", 5, 5)
     with pytest.raises(IndexError):
         apply_pencil(map_data, 5, 0, 0, 1)
+
+
+def test_undo_redo_collision_changes_and_map_snapshot_inplace() -> None:
+    map_data = create_map("m9", "Histórico Completo", 6, 5)
+    ref_inicial = map_data
+    history = UndoRedoStack()
+
+    apply_pencil(map_data, 0, 4, 3, 9, history=history)
+    map_data["colisao"][1][1] = 1
+    history.push([CollisionChange(1, 1, 0, 1)])
+
+    before_resize = copy.deepcopy(map_data)
+    resized = resize_map(map_data, 3, 3)
+    history.push_snapshot(before_resize, resized)
+    map_data.clear()
+    map_data.update(resized)
+
+    assert map_data is ref_inicial
+    assert (map_data["largura"], map_data["altura"]) == (3, 3)
+
+    # Desfaz resize -> restaura 6x5 e tile (4, 3) que havia sido cortado
+    assert history.undo(map_data) is True
+    assert map_data is ref_inicial
+    assert (map_data["largura"], map_data["altura"]) == (6, 5)
+    assert map_data["camadas"][0]["dados"][3][4] == 9
+    assert map_data["colisao"][1][1] == 1
+
+    # Desfaz alteração de colisão sem afetar tile
+    assert history.undo(map_data) is True
+    assert map_data["colisao"][1][1] == 0
+    assert map_data["camadas"][0]["dados"][3][4] == 9
+
+    # Refaz colisão e resize
+    assert history.redo(map_data) is True
+    assert map_data["colisao"][1][1] == 1
+    assert history.redo(map_data) is True
+    assert (map_data["largura"], map_data["altura"]) == (3, 3)
+
+
+def test_bresenham_line_interpolates_all_intermediate_cells() -> None:
+    pts = bresenham_line(1, 1, 5, 1)
+    assert pts == [(1, 1), (2, 1), (3, 1), (4, 1), (5, 1)]

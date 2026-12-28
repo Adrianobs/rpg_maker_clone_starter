@@ -9,13 +9,17 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QKeySequence, QShortcut
+from PySide6.QtCore import QEvent, QObject, QSignalBlocker, Qt
+from PySide6.QtGui import QAction, QKeyEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QScrollArea,
     QSpinBox,
@@ -25,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.map_data import resize_map
+from core.map_data import resize_map, save_map
 from core.tileset import resolve_tileset_path
 from core.variables import VariableStore
 from editor.event_inspector import EventInspector
@@ -43,6 +47,7 @@ TOOL_LABELS: tuple[tuple[str, str], ...] = (
     ("circle", "Círculo"),
     ("triangle", "Triângulo"),
     ("polygon", "Polígono"),
+    ("select", "Seleção"),
 )
 
 
@@ -110,11 +115,12 @@ class EditorMainWindow(QMainWindow):
             is_layer_visible=lambda idx: self.layer_panel.get_layer(idx).visible,
             get_layer_opacity=lambda idx: self.layer_panel.get_layer(idx).opacity,
         )
+        self.layer_panel.sync_from_map_data(self.canvas.map_data)
 
         self.layer_panel.layer_selected.connect(self.canvas.set_active_layer)
-        self.layer_panel.visibility_changed.connect(lambda _idx, _v: self.canvas.update())
-        self.layer_panel.opacity_changed.connect(lambda _idx, _o: self.canvas.update())
-        self.layer_panel.lock_changed.connect(lambda _idx, _l: self.canvas.update())
+        self.layer_panel.visibility_changed.connect(self._on_layer_visibility_changed)
+        self.layer_panel.opacity_changed.connect(self._on_layer_opacity_changed)
+        self.layer_panel.lock_changed.connect(self._on_layer_lock_changed)
 
         # Paleta de tileset (painel esquerdo)
         self.palette_panel = QWidget()
@@ -135,33 +141,51 @@ class EditorMainWindow(QMainWindow):
 
         # Canvas central dentro de área rolável
         self.canvas_scroll = QScrollArea()
-        self.canvas_scroll.setWidgetResizable(True)
+        self.canvas_scroll.setWidgetResizable(False)
         self.canvas_scroll.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.canvas_scroll.setWidget(self.canvas)
         self.canvas_scroll.setMinimumWidth(360)
+        self.canvas_scroll.horizontalScrollBar().valueChanged.connect(
+            lambda _val: self.canvas.emit_viewport_changed()
+        )
+        self.canvas_scroll.verticalScrollBar().valueChanged.connect(
+            lambda _val: self.canvas.emit_viewport_changed()
+        )
 
         # Inspetor de propriedades e eventos (painel direito inferior)
         self.inspector_panel = QWidget()
         inspector_layout = QVBoxLayout(self.inspector_panel)
         inspector_layout.setContentsMargins(6, 6, 6, 6)
         inspector_layout.addWidget(QLabel("Minimapa"))
-        self.minimap = MinimapWidget(map_data=self.canvas.map_data)
+        self.minimap = MinimapWidget(
+            map_data=self.canvas.map_data,
+            is_layer_visible=lambda idx: self.layer_panel.get_layer(idx).visible,
+            tileset_cache=self.canvas.tileset_cache,
+        )
         self.canvas.viewport_changed.connect(self.minimap.set_viewport_rect)
-        self.canvas.map_changed.connect(lambda: self.minimap.set_map_data(self.canvas.map_data))
+        self.canvas.map_changed.connect(self._on_canvas_map_changed)
         self.minimap.set_viewport_rect(self.canvas.get_viewport_rect())
         inspector_layout.addWidget(self.minimap)
         inspector_layout.addWidget(QLabel("Inspetor de Propriedades"))
         self.inspector_status = QLabel("Ferramenta: pencil | Camada: 0")
         inspector_layout.addWidget(self.inspector_status)
         self.event_inspector = EventInspector()
+        self.event_inspector.set_map_bounds(
+            int(self.canvas.map_data.get("largura", 1)),
+            int(self.canvas.map_data.get("altura", 1)),
+        )
+        self.event_inspector.setEnabled(self.canvas.selected_event_cell is not None)
         self.event_inspector.event_changed.connect(self.canvas.update_event)
         inspector_layout.addWidget(self.event_inspector)
         inspector_layout.addStretch()
 
         self.canvas.tool_changed.connect(self._update_inspector)
-        self.canvas.event_mode_changed.connect(self._update_inspector)
-        self.canvas.collision_mode_changed.connect(self._update_inspector)
-        self.canvas.event_selected.connect(self.event_inspector.load_event)
+        self.canvas.event_mode_changed.connect(self._on_event_mode_changed)
+        self.canvas.collision_mode_changed.connect(self._on_collision_mode_changed)
+        self.canvas.event_selected.connect(self._on_canvas_event_selected)
+        self.canvas.event_selection_cleared.connect(
+            lambda: self.event_inspector.setEnabled(False)
+        )
         self.layer_panel.layer_selected.connect(self._update_inspector)
 
         # Divisores redimensionáveis para monitores wide e ultrawide
@@ -176,11 +200,40 @@ class EditorMainWindow(QMainWindow):
         self.main_splitter.addWidget(self.canvas_scroll)
         self.main_splitter.addWidget(self.right_splitter)
         self.main_splitter.setChildrenCollapsible(False)
-        self.main_splitter.setSizes([240, 1060, 300])
+        self.main_splitter.setSizes([290, 1010, 300])
         self.setCentralWidget(self.main_splitter)
 
         self._build_toolbar()
         self._build_shortcuts()
+        self._install_space_pan_filters()
+
+    def _install_space_pan_filters(self) -> None:
+        for widget in (
+            self.layer_panel.layer_list,
+            self.tileset_palette,
+            self.tileset_palette.grid,
+            self.canvas_scroll,
+        ):
+            widget.installEventFilter(self)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Encaminha a tecla Espaço para pan no canvas quando painéis auxiliares têm foco."""
+        if event.type() in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+            key_event = event  # type: ignore[assignment]
+            if (
+                isinstance(key_event, QKeyEvent)
+                and key_event.key() == Qt.Key.Key_Space
+                and not self._is_text_input_focused()
+            ):
+                if not key_event.isAutoRepeat():
+                    self.canvas.set_space_held(event.type() == QEvent.Type.KeyPress)
+                return True
+        return super().eventFilter(watched, event)
+
+    @staticmethod
+    def _is_text_input_focused() -> bool:
+        focus = QApplication.focusWidget()
+        return isinstance(focus, (QLineEdit, QAbstractSpinBox))
 
     def _build_toolbar(self) -> None:
         toolbar = QToolBar("Ferramentas", self)
@@ -194,6 +247,18 @@ class EditorMainWindow(QMainWindow):
             action.triggered.connect(lambda _checked=False, tid=tool_id: self.select_tool(tid))
             toolbar.addAction(action)
             self.tool_actions[tool_id] = action
+
+        toolbar.addSeparator()
+
+        self.copy_region_action = QAction("Copiar Região", self)
+        self.copy_region_action.triggered.connect(lambda _checked=False: self.canvas.copy_selection())
+        toolbar.addAction(self.copy_region_action)
+
+        self.paste_region_action = QAction("Colar Região", self)
+        self.paste_region_action.triggered.connect(
+            lambda _checked=False: self.canvas.paste_selection()
+        )
+        toolbar.addAction(self.paste_region_action)
 
         toolbar.addSeparator()
 
@@ -238,6 +303,12 @@ class EditorMainWindow(QMainWindow):
         self.variables_action.triggered.connect(self.open_variables_dialog)
         toolbar.addAction(self.variables_action)
 
+        self.load_tileset_action = QAction("Carregar Tileset", self)
+        self.load_tileset_action.triggered.connect(
+            lambda _checked=False: self.open_load_tileset_dialog()
+        )
+        toolbar.addAction(self.load_tileset_action)
+
         self.resize_map_action = QAction("Redimensionar Mapa", self)
         self.resize_map_action.triggered.connect(lambda _checked=False: self.open_resize_map_dialog())
         toolbar.addAction(self.resize_map_action)
@@ -251,33 +322,206 @@ class EditorMainWindow(QMainWindow):
     def _build_shortcuts(self) -> None:
         """Registra os atalhos globais de teclado do editor."""
         self.shortcuts = [
-            QShortcut(QKeySequence("G"), self, activated=self.canvas.toggle_grid),
-            QShortcut(QKeySequence("B"), self, activated=lambda: self.select_tool("pencil")),
-            QShortcut(QKeySequence("E"), self, activated=lambda: self.select_tool("eraser")),
-            QShortcut(QKeySequence("F"), self, activated=lambda: self.select_tool("bucket")),
-            QShortcut(QKeySequence("Ctrl+Z"), self, activated=self.canvas.undo),
-            QShortcut(QKeySequence("Ctrl+Y"), self, activated=self.canvas.redo),
+            QShortcut(QKeySequence("G"), self, activated=self._shortcut_toggle_grid),
+            QShortcut(
+                QKeySequence("B"),
+                self,
+                activated=lambda: self._shortcut_select_tool("pencil"),
+            ),
+            QShortcut(
+                QKeySequence("E"),
+                self,
+                activated=lambda: self._shortcut_select_tool("eraser"),
+            ),
+            QShortcut(
+                QKeySequence("F"),
+                self,
+                activated=lambda: self._shortcut_select_tool("bucket"),
+            ),
+            QShortcut(QKeySequence("Ctrl+Z"), self, activated=self._shortcut_undo),
+            QShortcut(QKeySequence("Ctrl+Y"), self, activated=self._shortcut_redo),
+            QShortcut(QKeySequence("Ctrl+C"), self, activated=self._shortcut_copy),
+            QShortcut(QKeySequence("Ctrl+V"), self, activated=self._shortcut_paste),
         ]
+
+    def _shortcut_toggle_grid(self) -> None:
+        if not self._is_text_input_focused():
+            self.canvas.toggle_grid()
+
+    def _shortcut_select_tool(self, tool_id: str) -> None:
+        if not self._is_text_input_focused():
+            self.select_tool(tool_id)
+
+    def _shortcut_undo(self) -> None:
+        if not self._is_text_input_focused():
+            self.canvas.undo()
+
+    def _shortcut_redo(self) -> None:
+        if not self._is_text_input_focused():
+            self.canvas.redo()
+
+    def _shortcut_copy(self) -> None:
+        if not self._is_text_input_focused():
+            self.canvas.copy_selection()
+
+    def _shortcut_paste(self) -> None:
+        if not self._is_text_input_focused():
+            self.canvas.paste_selection()
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        """Trata atalhos diretos de teclado quando não consumidos por QShortcut."""
+        if not self._is_text_input_focused():
+            mods = event.modifiers()
+            ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
+            no_mod = mods == Qt.KeyboardModifier.NoModifier
+            key = event.key()
+
+            if no_mod and key == Qt.Key.Key_Space and not event.isAutoRepeat():
+                self.canvas.set_space_held(True)
+                event.accept()
+                return
+            if no_mod and key == Qt.Key.Key_G:
+                self.canvas.toggle_grid()
+                event.accept()
+                return
+            if no_mod and key == Qt.Key.Key_B:
+                self.select_tool("pencil")
+                event.accept()
+                return
+            if no_mod and key == Qt.Key.Key_E:
+                self.select_tool("eraser")
+                event.accept()
+                return
+            if no_mod and key == Qt.Key.Key_F:
+                self.select_tool("bucket")
+                event.accept()
+                return
+            if ctrl and key == Qt.Key.Key_Z:
+                self.canvas.undo()
+                event.accept()
+                return
+            if ctrl and key == Qt.Key.Key_Y:
+                self.canvas.redo()
+                event.accept()
+                return
+            if ctrl and key == Qt.Key.Key_C:
+                self.canvas.copy_selection()
+                event.accept()
+                return
+            if ctrl and key == Qt.Key.Key_V:
+                self.canvas.paste_selection()
+                event.accept()
+                return
+        super().keyPressEvent(event)
+
+    def keyReleaseEvent(self, event: QKeyEvent) -> None:
+        """Libera o estado de Espaço para pan."""
+        if event.key() == Qt.Key.Key_Space and not event.isAutoRepeat():
+            self.canvas.set_space_held(False)
+        super().keyReleaseEvent(event)
+
+    def _on_layer_visibility_changed(self, layer_index: int, visible: bool) -> None:
+        layers = self.canvas.map_data.get("camadas", [])
+        if 0 <= layer_index < len(layers):
+            layers[layer_index]["visivel"] = bool(visible)
+        self.canvas.update()
+        self.minimap.update()
+
+    def _on_layer_opacity_changed(self, layer_index: int, opacity: float) -> None:
+        layers = self.canvas.map_data.get("camadas", [])
+        if 0 <= layer_index < len(layers):
+            layers[layer_index]["opacidade"] = float(opacity)
+        self.canvas.update()
+        self.minimap.update()
+
+    def _on_layer_lock_changed(self, layer_index: int, locked: bool) -> None:
+        layers = self.canvas.map_data.get("camadas", [])
+        if 0 <= layer_index < len(layers):
+            layers[layer_index]["travada"] = bool(locked)
+        self.canvas.update()
+
+    def _on_canvas_map_changed(self) -> None:
+        self.layer_panel.sync_from_map_data(self.canvas.map_data)
+        self.minimap.set_map_data(self.canvas.map_data)
+        self.minimap.set_viewport_rect(self.canvas.get_viewport_rect())
+        self.event_inspector.set_map_bounds(
+            int(self.canvas.map_data.get("largura", 1)),
+            int(self.canvas.map_data.get("altura", 1)),
+        )
+        self.event_inspector.setEnabled(self.canvas.selected_event_cell is not None)
+
+    def _on_canvas_event_selected(self, event_data: dict[str, Any]) -> None:
+        self.event_inspector.setEnabled(True)
+        self.event_inspector.load_event(event_data)
+
+    def _on_event_mode_changed(self, enabled: bool) -> None:
+        if hasattr(self, "event_mode_action"):
+            with QSignalBlocker(self.event_mode_action):
+                self.event_mode_action.setChecked(enabled)
+        self._update_inspector()
+
+    def _on_collision_mode_changed(self, enabled: bool) -> None:
+        if hasattr(self, "collision_mode_action"):
+            with QSignalBlocker(self.collision_mode_action):
+                self.collision_mode_action.setChecked(enabled)
+        self._update_inspector()
+
+    def load_tileset_file(self, tileset_path: Path | str) -> bool:
+        """Carrega um arquivo PNG de tileset sincronizando mapa, paleta, canvas e minimapa."""
+        path = Path(tileset_path)
+        self.canvas.map_data["tileset_id"] = (
+            str(path) if path.is_absolute() else path.stem
+        )
+        loaded_palette = self.tileset_palette.load_tileset(path, tile_size=self.canvas.tile_size)
+        loaded_canvas = self.canvas.set_tileset_path(path)
+        self.canvas.set_active_tile_id(self.tileset_palette.selected_tile_id)
+        self.minimap.update()
+        return loaded_palette and loaded_canvas
+
+    def open_load_tileset_dialog(self) -> Path | None:
+        """Abre diálogo de seleção de PNG para carregar novo tileset no editor."""
+        selected_file, _ = QFileDialog.getOpenFileName(
+            self,
+            "Carregar Tileset PNG",
+            str(Path("assets") / "tilesets"),
+            "Imagens PNG (*.png)",
+        )
+        if not selected_file:
+            return None
+        path = Path(selected_file)
+        self.load_tileset_file(path)
+        return path
 
     def launch_quick_test(
         self,
         output_dir: Path | None = None,
     ) -> tuple[subprocess.Popen[bytes], Path, Path]:
         """Salva o mapa e as variáveis atuais em JSON UTF-8 e inicia o runtime isolado."""
-        target_dir = Path(output_dir) if output_dir is not None else Path(tempfile.mkdtemp(prefix="rpg_quick_test_"))
+        if self.canvas.selected_event_cell is not None and self.event_inspector.isEnabled():
+            self.event_inspector.flush_pending_edits()
+
+        target_dir = (
+            Path(output_dir)
+            if output_dir is not None
+            else Path(tempfile.mkdtemp(prefix="rpg_quick_test_"))
+        )
         target_dir.mkdir(parents=True, exist_ok=True)
 
         map_path = target_dir / "map.json"
         variables_path = target_dir / "variables.json"
 
-        map_path.write_text(
-            json.dumps(self.canvas.map_data, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-        variables_path.write_text(
-            json.dumps(self.variable_store.to_dict(), ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        if (
+            "id" in self.canvas.map_data
+            and "nome" in self.canvas.map_data
+            and len(self.canvas.map_data.get("camadas", [])) == 5
+        ):
+            save_map(self.canvas.map_data, map_path)
+        else:
+            map_path.write_text(
+                json.dumps(self.canvas.map_data, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        self.variable_store.save(variables_path)
 
         process = subprocess.Popen(
             [
@@ -299,14 +543,10 @@ class EditorMainWindow(QMainWindow):
         return dialog
 
     def resize_active_map(self, nova_largura: int, nova_altura: int) -> dict[str, Any]:
-        """Redimensiona o mapa ativo via core/map_data.py e atualiza o canvas."""
+        """Redimensiona o mapa ativo via core/map_data.py e sincroniza toda a interface."""
         resized = resize_map(self.canvas.map_data, nova_largura, nova_altura)
-        self.canvas.map_data = resized
-        self.canvas.history.clear()
-        self.canvas._update_minimum_size()
-        self.canvas.update()
-        self.canvas.map_changed.emit()
-        return resized
+        self.canvas.set_map_data(resized, record_history=True)
+        return self.canvas.map_data
 
     def open_resize_map_dialog(self) -> ResizeMapDialog:
         """Abre o diálogo 'Redimensionar Mapa' e aplica as novas dimensões se confirmado."""

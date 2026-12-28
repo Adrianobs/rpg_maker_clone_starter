@@ -100,10 +100,10 @@ class EventInspector(QWidget):
         pos_layout = QHBoxLayout()
         self.pos_x_spin = QSpinBox()
         self.pos_x_spin.setRange(0, 9999)
-        self.pos_x_spin.valueChanged.connect(self._sync_properties)
+        self.pos_x_spin.editingFinished.connect(self._sync_properties)
         self.pos_y_spin = QSpinBox()
         self.pos_y_spin.setRange(0, 9999)
-        self.pos_y_spin.valueChanged.connect(self._sync_properties)
+        self.pos_y_spin.editingFinished.connect(self._sync_properties)
         pos_layout.addWidget(QLabel("X:"))
         pos_layout.addWidget(self.pos_x_spin)
         pos_layout.addWidget(QLabel("Y:"))
@@ -195,6 +195,7 @@ class EventInspector(QWidget):
         pages_layout.addLayout(cmd_builder)
 
         self.commands_list = QListWidget()
+        self.commands_list.currentRowChanged.connect(self._on_command_row_selected)
         pages_layout.addWidget(self.commands_list)
 
         self.remove_cmd_button = QPushButton("Remover comando selecionado")
@@ -239,6 +240,38 @@ class EventInspector(QWidget):
             self._refresh_page_combo(0)
         finally:
             self._updating_ui = False
+
+    def set_map_bounds(self, width: int, height: int) -> None:
+        """Restringe os spinboxes de posição X/Y às dimensões válidas do mapa."""
+        prev = self._updating_ui
+        self._updating_ui = True
+        try:
+            self.pos_x_spin.setRange(0, max(0, width - 1))
+            self.pos_y_spin.setRange(0, max(0, height - 1))
+        finally:
+            self._updating_ui = prev
+
+    def flush_pending_edits(self) -> dict[str, Any]:
+        """Sincroniza campos em edição sem depender de perda de foco antes de salvar/testar."""
+        before = deepcopy(self._event)
+        self._event["id"] = self.id_input.text().strip() or "event_1"
+        self._event["sprite"] = self.sprite_input.text().strip()
+        self._event["position"] = [self.pos_x_spin.value(), self.pos_y_spin.value()]
+        self._event["direction"] = self.direction_combo.currentText()
+        page = self._current_page()
+        if page is not None:
+            var_name = self.cond_var_input.text().strip()
+            if not var_name:
+                page["condition"] = None
+            else:
+                page["condition"] = {
+                    "variable": var_name,
+                    "operator": self.cond_op_combo.currentText(),
+                    "value": parse_literal_value(self.cond_val_input.text()),
+                }
+        if self._event != before:
+            self._emit_changed()
+        return self.to_dict()
 
     def save_event(self) -> dict[str, Any]:
         """Sincroniza os campos atuais e emite ``event_changed`` para salvamento in-place."""
@@ -393,6 +426,37 @@ class EventInspector(QWidget):
         page.setdefault("commands", []).append(command)
         self.commands_list.addItem(_format_command(command))
         self._emit_changed()
+
+    def _on_command_row_selected(self, row: int) -> None:
+        if self._updating_ui or row < 0:
+            return
+        page = self._current_page()
+        if page is None:
+            return
+        commands = page.get("commands", [])
+        if not (0 <= row < len(commands)):
+            return
+        cmd = commands[row]
+        prev = self._updating_ui
+        self._updating_ui = True
+        try:
+            cmd_type = str(cmd.get("type", COMMAND_TYPES[0]))
+            if cmd_type in COMMAND_TYPES:
+                self.cmd_type_combo.setCurrentText(cmd_type)
+            if cmd_type in ("set_variable", "add_variable"):
+                self.cmd_target_input.setText(str(cmd.get("variable", "")))
+                self.cmd_value_input.setText(json.dumps(cmd.get("value"), ensure_ascii=False))
+            elif cmd_type == "show_message":
+                self.cmd_target_input.clear()
+                self.cmd_value_input.setText(str(cmd.get("text", "")))
+            elif cmd_type == "move":
+                self.cmd_target_input.setText(str(cmd.get("direction", "down")))
+                self.cmd_value_input.setText(str(cmd.get("steps", 1)))
+            elif cmd_type == "wait":
+                self.cmd_target_input.clear()
+                self.cmd_value_input.setText(str(cmd.get("seconds", 0.0)))
+        finally:
+            self._updating_ui = prev
 
     def _remove_command(self) -> None:
         page = self._current_page()

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
@@ -30,11 +31,11 @@ class LayerState:
 
 
 DEFAULT_LAYER_SPECS: tuple[tuple[str, str], ...] = (
-    ("Camada 1 - Solo", "abaixo_jogador"),
-    ("Camada 2 - Decoração Baixa", "abaixo_jogador"),
-    ("Camada 3 - Colisão / Objetos", "abaixo_jogador"),
-    ("Camada 4 - Sobreposição", "acima_jogador"),
-    ("Camada 5 - Topo / Copa", "acima_jogador"),
+    ("Chão", "abaixo_jogador"),
+    ("Terreno", "abaixo_jogador"),
+    ("Objetos Baixos", "mesma_altura"),
+    ("Objetos Altos", "acima_jogador"),
+    ("Telhados e Copa", "acima_jogador"),
 )
 
 
@@ -123,6 +124,49 @@ class LayerPanel(QWidget):
     def is_layer_locked(self, index: int) -> bool:
         """Indica se a camada informada está travada para edição."""
         return self.get_layer(index).locked
+
+    def sync_from_map_data(self, map_data: dict[str, Any]) -> None:
+        """Sincroniza nomes, profundidade, visibilidade, opacidade e trava a partir de `map_data`."""
+        raw_layers = map_data.get("camadas", [])
+        if not isinstance(raw_layers, list) or not raw_layers:
+            return
+
+        prev_index = self.current_layer_index()
+        new_layers: list[LayerState] = []
+        for idx, raw in enumerate(raw_layers):
+            default_name, default_group = (
+                DEFAULT_LAYER_SPECS[idx]
+                if idx < len(DEFAULT_LAYER_SPECS)
+                else (f"Camada {idx + 1}", "acima_jogador")
+            )
+            new_layers.append(
+                LayerState(
+                    index=int(raw.get("indice", idx)),
+                    name=str(raw.get("nome", default_name)),
+                    group=str(raw.get("posicao_vertical", default_group)),
+                    visible=bool(raw.get("visivel", True)),
+                    opacity=float(raw.get("opacidade", 1.0)),
+                    locked=bool(raw.get("travada", False)),
+                )
+            )
+
+        self._layers = new_layers
+        target_row = 0
+        for row_idx, layer in enumerate(self._layers):
+            if layer.index == prev_index:
+                target_row = row_idx
+                break
+
+        with QSignalBlocker(self.layer_list):
+            self.layer_list.clear()
+            for layer in self._layers:
+                item = QListWidgetItem(f"{layer.name} [{layer.group}]")
+                item.setData(Qt.ItemDataRole.UserRole, layer.index)
+                self.layer_list.addItem(item)
+            self.layer_list.setCurrentRow(target_row)
+
+        if self._layers:
+            self._sync_controls(self._layers[target_row])
 
     def _sync_controls(self, layer: LayerState) -> None:
         self._updating_controls = True

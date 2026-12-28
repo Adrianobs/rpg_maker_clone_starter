@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pygame
 
+from core.map_data import create_map, save_map
+from core.variables import VariableStore
 from runtime.renderer import LayeredRenderer, RenderLayer
 from runtime.tileset import RuntimeTileset
 
@@ -60,3 +64,44 @@ def test_runtime_tileset_fallback_sem_arquivo(tmp_path: Path) -> None:
         assert fallback_surf.get_size() == (32, 32)
     finally:
         pygame.quit()
+
+
+def test_runtime_cli_module_executes_saved_map_headless(tmp_path: Path) -> None:
+    """WHEN python -m runtime é executado em modo headless, THEN roda quadros e retorna 0."""
+    mapa = create_map("cli_01", "Mapa CLI Headless", largura=8, altura=6)
+    mapa["camadas"][0]["dados"][0][0] = 0
+    mapa["camadas"][2]["dados"][1][1] = 3
+    mapa["colisao"][2][2] = 1
+    mapa["eventos"] = [
+        {
+            "id": "npc_1",
+            "position": [1, 0],
+            "pages": [{"condition": None, "commands": [{"type": "wait", "seconds": 0.1}]}],
+        }
+    ]
+    map_path = save_map(mapa, tmp_path / "map.json")
+
+    store = VariableStore()
+    store.create("ouro", "int", 15)
+    vars_path = store.save(tmp_path / "variables.json")
+
+    env = os.environ.copy()
+    env["SDL_VIDEODRIVER"] = "dummy"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "runtime",
+            "--map",
+            str(map_path),
+            "--variables",
+            str(vars_path),
+            "--max-frames",
+            "3",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr

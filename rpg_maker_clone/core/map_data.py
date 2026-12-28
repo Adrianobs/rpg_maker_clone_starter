@@ -9,6 +9,8 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
+from core.tileset import DEFAULT_TILESET_ID
+
 DEFAULT_SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schemas" / "map.schema.json"
 LAYER_COUNT = 5
 DEFAULT_LAYER_SPECS: tuple[tuple[str, str], ...] = (
@@ -42,7 +44,7 @@ def create_map(
     largura: int,
     altura: int,
     tamanho_tile: int = 32,
-    tileset_id: str = "default",
+    tileset_id: str = DEFAULT_TILESET_ID,
 ) -> dict[str, Any]:
     """Cria um mapa válido com exatamente 5 camadas preenchidas com -1."""
     camadas = [
@@ -131,9 +133,24 @@ def resize_map(
         nova_colisao = [[0 for _ in range(nova_largura)] for _ in range(nova_altura)]
         for y in range(min(len(colisao_antiga), nova_altura)):
             linha_antiga = colisao_antiga[y]
+            if not isinstance(linha_antiga, list):
+                continue
             for x in range(min(len(linha_antiga), nova_largura)):
                 nova_colisao[y][x] = 1 if linha_antiga[x] else 0
         resized["colisao"] = nova_colisao
+
+    if "eventos" in resized and isinstance(resized["eventos"], list):
+        eventos_filtrados: list[Any] = []
+        for ev in resized["eventos"]:
+            if not isinstance(ev, dict):
+                continue
+            pos = ev.get("position")
+            if isinstance(pos, (list, tuple)) and len(pos) >= 2:
+                ex, ey = int(pos[0]), int(pos[1])
+                if not (0 <= ex < nova_largura and 0 <= ey < nova_altura):
+                    continue
+            eventos_filtrados.append(ev)
+        resized["eventos"] = eventos_filtrados
 
     resized["largura"] = nova_largura
     resized["altura"] = nova_altura

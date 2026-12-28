@@ -12,6 +12,8 @@ from core.tileset import (
     validate_tileset_dimensions,
 )
 
+ROOT_DIR = Path(__file__).resolve().parent.parent
+
 
 class RuntimeTileset:
     """Mantém as superfícies fatiadas de um tileset PNG com fallback seguro."""
@@ -36,6 +38,10 @@ class RuntimeTileset:
         if path is None:
             return False
         file_path = Path(path)
+        if not file_path.is_file() and not file_path.is_absolute():
+            repo_candidate = ROOT_DIR / file_path
+            if repo_candidate.is_file():
+                file_path = repo_candidate
         if not file_path.is_file():
             return False
 

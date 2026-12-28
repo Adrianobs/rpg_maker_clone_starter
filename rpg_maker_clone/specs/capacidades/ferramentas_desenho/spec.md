@@ -3,7 +3,7 @@
 ## Requirements
 
 ### Requirement: Ferramentas geométricas e preenchimento
-O sistema MUST implementar lápis/pincel (suportando aplicação pontual e agrupamento de traço contínuo em lote), borracha (suportando remoção pontual, agrupamento de traço contínuo em lote e remoção retangular em lote), balde, retângulo, círculo, triângulo por 3 vértices e polígono livre por lista de vértices apenas na camada ativa. O sistema MUST suportar desfazer e refazer operações em lote.
+O sistema MUST implementar lápis/pincel (suportando aplicação pontual, interpolação contínua de linha e agrupamento de traço contínuo em lote), borracha (suportando remoção pontual, interpolação contínua de linha em lote e remoção retangular em lote), balde, retângulo, círculo, triângulo por 3 vértices e polígono livre por lista de vértices apenas na camada ativa. O sistema MUST suportar desfazer e refazer operações em lote para camadas de tiles, matriz de colisão e snapshots completos de mapa.
 
 #### Scenario: Balde em área cercada
 - **WHEN** o usuário aplica o balde dentro de uma região fechada por tiles de valor 5

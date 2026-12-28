@@ -78,3 +78,10 @@ O sistema MUST carregar no `runtime/` (`pygame-ce`) o mesmo PNG de tileset utili
 #### Scenario: Fallback seguro na ausência do PNG no runtime
 - **WHEN** o arquivo PNG do tileset não existe no caminho esperado durante a execução do runtime
 - **THEN** o runtime aplica fallback seguro (placeholder sólido) e continua a renderização das camadas sem falhar
+
+### Requirement: Ponto de entrada executável via módulo CLI (`python -m runtime`)
+O sistema MUST expor `runtime/__main__.py` aceitando `--map <arquivo.json>`, `--variables <arquivo.json>` opcional e `--max-frames <N>` opcional para execução isolada via **Teste Rápido** e validação headless (`SDL_VIDEODRIVER=dummy`).
+
+#### Scenario: Execução isolada de mapa e variáveis em modo headless
+- **WHEN** `python -m runtime --map map.json --variables variables.json --max-frames 3` é executado com `SDL_VIDEODRIVER=dummy`
+- **THEN** o runtime carrega o mapa e as variáveis em UTF-8, renderiza as camadas sem overlay de colisão e encerra com código `0`

@@ -199,3 +199,43 @@ def test_eraser_state_cleared_on_tool_layer_or_mode_change(qtbot) -> None:
     canvas.set_collision_mode(True)
     assert canvas.preview_points == []
     assert canvas.map_data["camadas"][0]["dados"][1][1] == 5
+
+
+def test_eraser_fast_drag_interpolates_and_shift_rect_clamps_outside_border(qtbot) -> None:
+    """Regressão: borracha interpola saltos rápidos de mouse e Shift+arraste limita na borda."""
+    window = EditorMainWindow()
+    qtbot.addWidget(window)
+    window.show()
+
+    canvas = window.canvas
+    ts = canvas.tile_size
+    grid = canvas.map_data["camadas"][0]["dados"]
+    for y in range(12):
+        for x in range(16):
+            grid[y][x] = 3
+
+    window.select_tool("eraser")
+    qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 1, 2))
+    qtbot.mouseMove(canvas, pos=_cell_center(ts, 6, 2))
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 6, 2))
+
+    for x in range(1, 7):
+        assert grid[2][x] == EMPTY_TILE
+    assert canvas.undo() is True
+    for x in range(1, 7):
+        assert grid[2][x] == 3
+
+    # Shift + Borracha soltando além da borda direita/inferior apaga até (15, 11)
+    outside = QPoint(18 * ts, 14 * ts)
+    qtbot.mousePress(
+        canvas,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.ShiftModifier,
+        pos=_cell_center(ts, 14, 10),
+    )
+    qtbot.mouseMove(canvas, pos=outside)
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=outside)
+
+    assert grid[10][14] == EMPTY_TILE
+    assert grid[11][15] == EMPTY_TILE
+    assert grid[9][13] == 3

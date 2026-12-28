@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
@@ -22,13 +23,35 @@ class CellChange:
     new_value: int
 
 
+@dataclass(frozen=True)
+class CollisionChange:
+    """Representa a alteração de uma única célula na matriz de colisão."""
+
+    x: int
+    y: int
+    old_value: int
+    new_value: int
+
+
+@dataclass(frozen=True)
+class MapSnapshotChange:
+    """Representa uma transição completa de estado do mapa (ex.: redimensionamento)."""
+
+    before: dict[str, Any]
+    after: dict[str, Any]
+
+
+BatchChange = CellChange | CollisionChange
+HistoryEntry = list[BatchChange] | MapSnapshotChange
+
+
 class UndoRedoStack:
-    """Pilha de desfazer e refazer para operações em lote."""
+    """Pilha de desfazer e refazer para operações em lote e snapshots de mapa."""
 
     def __init__(self, max_history: int | None = None) -> None:
         self._max_history = max_history
-        self._undo_stack: list[list[CellChange]] = []
-        self._redo_stack: list[list[CellChange]] = []
+        self._undo_stack: list[HistoryEntry] = []
+        self._redo_stack: list[HistoryEntry] = []
 
     @property
     def can_undo(self) -> bool:
@@ -38,7 +61,7 @@ class UndoRedoStack:
     def can_redo(self) -> bool:
         return bool(self._redo_stack)
 
-    def push(self, changes: Sequence[CellChange]) -> None:
+    def push(self, changes: Sequence[BatchChange]) -> None:
         """Registra um lote de alterações não vazio e limpa a pilha de refazer."""
         if not changes:
             return
@@ -47,32 +70,71 @@ class UndoRedoStack:
             self._undo_stack.pop(0)
         self._redo_stack.clear()
 
+    def push_snapshot(self, before: dict[str, Any], after: dict[str, Any]) -> None:
+        """Registra um snapshot completo antes/depois (ex.: redimensionar mapa)."""
+        if before == after:
+            return
+        self._undo_stack.append(
+            MapSnapshotChange(before=deepcopy(before), after=deepcopy(after))
+        )
+        if self._max_history is not None and len(self._undo_stack) > self._max_history:
+            self._undo_stack.pop(0)
+        self._redo_stack.clear()
+
     def undo(self, map_data: dict[str, Any]) -> bool:
-        """Desfaz o último lote de alterações na matriz do mapa."""
+        """Desfaz o último lote de alterações ou snapshot na estrutura do mapa."""
         if not self._undo_stack:
             return False
-        batch = self._undo_stack.pop()
-        for change in reversed(batch):
-            grid = _get_layer_grid(map_data, change.layer_index)
-            grid[change.y][change.x] = change.old_value
-        self._redo_stack.append(batch)
+        entry = self._undo_stack.pop()
+        if isinstance(entry, MapSnapshotChange):
+            map_data.clear()
+            map_data.update(deepcopy(entry.before))
+        else:
+            for change in reversed(entry):
+                if isinstance(change, CollisionChange):
+                    col_grid = _get_collision_grid(map_data)
+                    if 0 <= change.y < len(col_grid) and 0 <= change.x < len(col_grid[change.y]):
+                        col_grid[change.y][change.x] = change.old_value
+                else:
+                    grid = _get_layer_grid(map_data, change.layer_index)
+                    grid[change.y][change.x] = change.old_value
+        self._redo_stack.append(entry)
         return True
 
     def redo(self, map_data: dict[str, Any]) -> bool:
-        """Refaz o último lote desfeito na matriz do mapa."""
+        """Refaz o último lote ou snapshot desfeito na estrutura do mapa."""
         if not self._redo_stack:
             return False
-        batch = self._redo_stack.pop()
-        for change in batch:
-            grid = _get_layer_grid(map_data, change.layer_index)
-            grid[change.y][change.x] = change.new_value
-        self._undo_stack.append(batch)
+        entry = self._redo_stack.pop()
+        if isinstance(entry, MapSnapshotChange):
+            map_data.clear()
+            map_data.update(deepcopy(entry.after))
+        else:
+            for change in entry:
+                if isinstance(change, CollisionChange):
+                    col_grid = _get_collision_grid(map_data)
+                    if 0 <= change.y < len(col_grid) and 0 <= change.x < len(col_grid[change.y]):
+                        col_grid[change.y][change.x] = change.new_value
+                else:
+                    grid = _get_layer_grid(map_data, change.layer_index)
+                    grid[change.y][change.x] = change.new_value
+        self._undo_stack.append(entry)
         return True
 
     def clear(self) -> None:
         """Limpa as pilhas de desfazer e refazer."""
         self._undo_stack.clear()
         self._redo_stack.clear()
+
+
+def _get_collision_grid(map_data: dict[str, Any]) -> list[list[int]]:
+    width = int(map_data.get("largura", 0))
+    height = int(map_data.get("altura", 0))
+    matrix = map_data.get("colisao")
+    if not isinstance(matrix, list):
+        matrix = [[0 for _ in range(width)] for _ in range(height)]
+        map_data["colisao"] = matrix
+    return matrix
 
 
 def _get_layer_grid(map_data: dict[str, Any], layer_index: int) -> list[list[int]]:
@@ -115,7 +177,8 @@ def _apply_cells(
     return changes
 
 
-def _bresenham_line(x0: int, y0: int, x1: int, y1: int) -> list[Point]:
+def bresenham_line(x0: int, y0: int, x1: int, y1: int) -> list[Point]:
+    """Calcula a linha discreta contínua entre ``(x0, y0)`` e ``(x1, y1)``."""
     points: list[Point] = []
     dx = abs(x1 - x0)
     dy = abs(y1 - y0)
@@ -136,6 +199,9 @@ def _bresenham_line(x0: int, y0: int, x1: int, y1: int) -> list[Point]:
             err += dx
             y += sy
     return points
+
+
+_bresenham_line = bresenham_line
 
 
 def _point_in_polygon(x: int, y: int, vertices: Sequence[Point]) -> bool:
