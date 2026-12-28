@@ -59,7 +59,7 @@ def test_quick_test_flushes_pending_event_edits_and_executes_real_runtime(
 
     window.variable_store.create("energia", "int", 100)
     window.event_mode_action.setChecked(True)
-    qtbot.mouseClick(
+    qtbot.mouseDClick(
         window.canvas,
         Qt.MouseButton.LeftButton,
         pos=QPoint(2 * ts + ts // 2, 1 * ts + ts // 2),

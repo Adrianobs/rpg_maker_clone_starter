@@ -106,6 +106,7 @@ class MapCanvas(QWidget):
     tool_changed = Signal(str)
     event_selected = Signal(dict)
     event_selection_cleared = Signal()
+    event_context_menu_requested = Signal(int, int, object)
     event_mode_changed = Signal(bool)
     collision_mode_changed = Signal(bool)
     tile_picked = Signal(int)
@@ -808,9 +809,18 @@ class MapCanvas(QWidget):
         )
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        """Controla o modificador Espaço para pan."""
+        """Controla o modificador Espaço para pan e Delete para remover evento selecionado."""
         if event.key() == Qt.Key.Key_Space and not event.isAutoRepeat():
             self._space_held = True
+        elif (
+            event.key() == Qt.Key.Key_Delete
+            and event.modifiers() == Qt.KeyboardModifier.NoModifier
+            and self.event_mode
+            and self.selected_event_cell is not None
+        ):
+            self.delete_selected_event()
+            event.accept()
+            return
         super().keyPressEvent(event)
 
     def keyReleaseEvent(self, event: QKeyEvent) -> None:
@@ -862,6 +872,16 @@ class MapCanvas(QWidget):
             self._pan_last_pos = event.position()
             return
 
+        # Menu de contexto no modo eventos com botão direito
+        if event.button() == Qt.MouseButton.RightButton and self.event_mode:
+            cell = self.cell_from_pos(event.position())
+            if cell is not None:
+                self.event_context_menu_requested.emit(
+                    cell[0], cell[1], event.globalPosition().toPoint()
+                )
+            event.accept()
+            return
+
         # Conta-gotas com botão direito ou Alt + clique esquerdo
         if event.button() == Qt.MouseButton.RightButton or (
             event.button() == Qt.MouseButton.LeftButton
@@ -882,16 +902,12 @@ class MapCanvas(QWidget):
         self._hover_cell = cell
 
         if self.event_mode:
-            created = False
-            if cell not in self.events:
-                new_event = default_event(event_id=f"event_{gx}_{gy}", x=gx, y=gy)
-                self.events[cell] = new_event
-                self._sync_event_in_map_data(None, cell, new_event)
-                created = True
-            self.selected_event_cell = cell
-            self.event_selected.emit(deepcopy(self.events[cell]))
-            if created:
-                self.map_changed.emit()
+            if cell in self.events:
+                self.selected_event_cell = cell
+                self.event_selected.emit(deepcopy(self.events[cell]))
+            else:
+                self.selected_event_cell = None
+                self.event_selection_cleared.emit()
             self.update()
             return
 
@@ -1284,10 +1300,126 @@ class MapCanvas(QWidget):
             self.map_changed.emit()
         self.update()
 
+    def _generate_unique_event_id(self, base_id: str) -> str:
+        existing_ids = {
+            str(ev.get("id", "")) for ev in self.events.values() if isinstance(ev, dict)
+        }
+        if base_id not in existing_ids:
+            return base_id
+        suffix = 1
+        while f"{base_id}_{suffix}" in existing_ids:
+            suffix += 1
+        return f"{base_id}_{suffix}"
+
+    def create_event_at(self, gx: int, gy: int) -> dict[str, Any] | None:
+        """Cria um novo evento com ID único na célula indicada e o seleciona."""
+        width = int(self.map_data.get("largura", 0))
+        height = int(self.map_data.get("altura", 0))
+        if width > 0 and height > 0 and not (0 <= gx < width and 0 <= gy < height):
+            return None
+        cell = (gx, gy)
+        if cell in self.events:
+            self.selected_event_cell = cell
+            self.event_selected.emit(deepcopy(self.events[cell]))
+            self.update()
+            return deepcopy(self.events[cell])
+        event_id = self._generate_unique_event_id(f"event_{gx}_{gy}")
+        new_event = default_event(event_id=event_id, x=gx, y=gy)
+        self.events[cell] = new_event
+        self._sync_event_in_map_data(None, cell, new_event)
+        self.selected_event_cell = cell
+        self.event_selected.emit(deepcopy(new_event))
+        self.map_changed.emit()
+        self.update()
+        return deepcopy(new_event)
+
+    def delete_event_at(self, gx: int, gy: int) -> bool:
+        """Remove o evento na célula indicada, limpa seleção se aplicável e sincroniza."""
+        cell = (gx, gy)
+        if cell not in self.events:
+            return False
+        self.events.pop(cell, None)
+        eventos = self.map_data.get("eventos", [])
+        self.map_data["eventos"] = [
+            ev
+            for ev in eventos
+            if not (isinstance(ev, dict) and self._event_cell(ev) == cell)
+        ]
+        if self.selected_event_cell == cell:
+            self.selected_event_cell = None
+            self.event_selection_cleared.emit()
+        self.map_changed.emit()
+        self.update()
+        return True
+
+    def delete_selected_event(self) -> bool:
+        """Remove o evento atualmente selecionado no canvas."""
+        if self.selected_event_cell is None:
+            return False
+        gx, gy = self.selected_event_cell
+        return self.delete_event_at(gx, gy)
+
+    def find_free_adjacent_cell(self, gx: int, gy: int) -> Point | None:
+        """Retorna a primeira célula adjacente livre ou a primeira célula livre do mapa."""
+        width = int(self.map_data.get("largura", 0))
+        height = int(self.map_data.get("altura", 0))
+        if width <= 0 or height <= 0:
+            return None
+        for dx, dy in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+            nx, ny = gx + dx, gy + dy
+            if 0 <= nx < width and 0 <= ny < height and (nx, ny) not in self.events:
+                return (nx, ny)
+        for y in range(height):
+            for x in range(width):
+                if (x, y) not in self.events:
+                    return (x, y)
+        return None
+
+    def paste_event_at(
+        self,
+        gx: int,
+        gy: int,
+        event_data: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """Cola uma cópia profunda do evento na célula indicada com um novo ID único."""
+        width = int(self.map_data.get("largura", 0))
+        height = int(self.map_data.get("altura", 0))
+        if width > 0 and height > 0 and not (0 <= gx < width and 0 <= gy < height):
+            return None
+        cell = (gx, gy)
+        new_event = deepcopy(event_data)
+        base_id = str(new_event.get("id") or f"event_{gx}_{gy}")
+        new_event["id"] = self._generate_unique_event_id(base_id)
+        new_event["position"] = [gx, gy]
+        self.events[cell] = new_event
+        self._sync_event_in_map_data(None, cell, new_event)
+        self.selected_event_cell = cell
+        self.event_selected.emit(deepcopy(new_event))
+        self.map_changed.emit()
+        self.update()
+        return deepcopy(new_event)
+
+    def duplicate_event_at(self, gx: int, gy: int) -> dict[str, Any] | None:
+        """Duplica o evento na célula indicada para a primeira célula livre adjacente."""
+        source = self.events.get((gx, gy))
+        if source is None:
+            return None
+        target = self.find_free_adjacent_cell(gx, gy)
+        if target is None:
+            return None
+        return self.paste_event_at(target[0], target[1], source)
+
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
-        """Fecha o polígono livre ao dar duplo clique."""
-        if event.button() == Qt.MouseButton.LeftButton and self.tool == "polygon":
-            self.finish_polygon()
+        """Fecha o polígono livre ou cria um evento em célula vazia no modo eventos."""
+        if event.button() == Qt.MouseButton.LeftButton:
+            if self.event_mode:
+                cell = self.cell_from_pos(event.position())
+                if cell is not None and cell not in self.events:
+                    self.create_event_at(cell[0], cell[1])
+                event.accept()
+                return
+            if self.tool == "polygon":
+                self.finish_polygon()
 
     def paintEvent(self, _event: Any) -> None:
         """Renderiza a grade, as camadas visíveis, seleção, colisão e pré-visualização."""

@@ -193,7 +193,7 @@ def test_real_keyboard_shortcuts_via_keyclick_and_safe_in_line_edit(qtbot) -> No
 
     # Digitar B/E/F/G em um campo de texto do inspetor não deve trocar ferramenta nem grade
     window.event_mode_action.setChecked(True)
-    qtbot.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 1, 1))
+    qtbot.mouseDClick(canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 1, 1))
     window.event_inspector.cmd_value_input.setFocus()
     qtbot.keyClicks(window.event_inspector.cmd_value_input, "Bem-vindo fogo")
     assert window.event_inspector.cmd_value_input.text() == "Bem-vindo fogo"

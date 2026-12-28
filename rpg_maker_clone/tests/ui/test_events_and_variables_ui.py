@@ -56,7 +56,7 @@ def test_event_mode_creates_event_without_altering_tiles(qtbot) -> None:
     window.event_mode_action.setChecked(True)
     ts = window.canvas.tile_size
     click_pos = QPoint(2 * ts + ts // 2, 1 * ts + ts // 2)
-    qtbot.mouseClick(window.canvas, Qt.MouseButton.LeftButton, pos=click_pos)
+    qtbot.mouseDClick(window.canvas, Qt.MouseButton.LeftButton, pos=click_pos)
 
     assert (2, 1) in window.canvas.events
     assert window.canvas.selected_event_cell == (2, 1)
@@ -125,7 +125,7 @@ def test_event_mode_select_edit_save_inplace_and_reopen(qtbot) -> None:
     assert len(eventos_na_celula[0]["pages"][0]["commands"]) == 2
 
     # Alterna para célula vazia: campos devem ser limpos/repopulados com segurança
-    qtbot.mouseClick(window.canvas, Qt.MouseButton.LeftButton, pos=pos_empty)
+    qtbot.mouseDClick(window.canvas, Qt.MouseButton.LeftButton, pos=pos_empty)
     assert inspector.id_input.text() == "event_5_4"
     assert inspector.sprite_input.text() == ""
     assert inspector.route_list.count() == 0
@@ -155,7 +155,7 @@ def test_event_inspector_prevents_phantom_event_and_protects_occupied_cell(qtbot
 
     # Cria dois eventos distintos em (1, 2) e (2, 2)
     window.event_mode_action.setChecked(True)
-    qtbot.mouseClick(
+    qtbot.mouseDClick(
         window.canvas,
         Qt.MouseButton.LeftButton,
         pos=QPoint(1 * ts + ts // 2, 2 * ts + ts // 2),
@@ -163,7 +163,7 @@ def test_event_inspector_prevents_phantom_event_and_protects_occupied_cell(qtbot
     window.event_inspector.id_input.setText("ev_a")
     qtbot.mouseClick(window.event_inspector.save_button, Qt.MouseButton.LeftButton)
 
-    qtbot.mouseClick(
+    qtbot.mouseDClick(
         window.canvas,
         Qt.MouseButton.LeftButton,
         pos=QPoint(2 * ts + ts // 2, 2 * ts + ts // 2),

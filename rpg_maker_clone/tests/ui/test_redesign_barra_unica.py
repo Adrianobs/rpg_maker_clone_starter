@@ -98,10 +98,10 @@ def test_event_inspector_contextual_visibility(qtbot) -> None:
     # Oculto inicialmente sem evento selecionado
     assert not window.event_inspector.isVisible()
 
-    # Ativa modo de eventos e clica em uma célula para criar/selecionar evento
+    # Ativa modo de eventos e dá duplo clique em uma célula para criar/selecionar evento
     window.event_mode_action.trigger()
     tile_pos = QPoint(window.canvas.tile_size * 2 + 8, window.canvas.tile_size * 2 + 8)
-    qtbot.mouseClick(window.canvas, Qt.MouseButton.LeftButton, pos=tile_pos)
+    qtbot.mouseDClick(window.canvas, Qt.MouseButton.LeftButton, pos=tile_pos)
 
     assert window.event_inspector.isVisible()
     assert window.event_inspector.isEnabled()

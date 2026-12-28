@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QEvent, QObject, QSignalBlocker, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QSignalBlocker, Qt
 from PySide6.QtGui import QAction, QKeyEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QScrollArea,
     QSpinBox,
     QSplitter,
@@ -119,6 +120,7 @@ class EditorMainWindow(QMainWindow):
         self.resize(1600, 900)
 
         self.variable_store = VariableStore()
+        self.event_clipboard: dict[str, Any] | None = None
         self.layer_panel = LayerPanel()
         self.canvas = MapCanvas(
             map_data=map_data,
@@ -252,6 +254,7 @@ class EditorMainWindow(QMainWindow):
         self.canvas.collision_mode_changed.connect(self._on_collision_mode_changed)
         self.canvas.event_selected.connect(self._on_canvas_event_selected)
         self.canvas.event_selection_cleared.connect(self._on_canvas_event_selection_cleared)
+        self.canvas.event_context_menu_requested.connect(self._open_event_context_menu)
         self.layer_panel.layer_selected.connect(self._on_layer_selected)
 
         # Divisor horizontal único: barra lateral esquerda + canvas central (sem barra direita)
@@ -442,6 +445,15 @@ class EditorMainWindow(QMainWindow):
             no_mod = mods == Qt.KeyboardModifier.NoModifier
             key = event.key()
 
+            if (
+                no_mod
+                and key == Qt.Key.Key_Delete
+                and self.canvas.event_mode
+                and self.canvas.selected_event_cell is not None
+            ):
+                self.canvas.delete_selected_event()
+                event.accept()
+                return
             if no_mod and key == Qt.Key.Key_Space and not event.isAutoRepeat():
                 self.canvas.set_space_held(True)
                 event.accept()
@@ -533,6 +545,67 @@ class EditorMainWindow(QMainWindow):
     def _on_canvas_event_selection_cleared(self) -> None:
         self.event_inspector.setEnabled(False)
         self.event_inspector.setVisible(False)
+
+    def edit_event_at(self, gx: int, gy: int) -> bool:
+        """Seleciona o evento existente na célula e foca o EventInspector."""
+        cell = (gx, gy)
+        if cell not in self.canvas.events:
+            return False
+        self.canvas.selected_event_cell = cell
+        self._on_canvas_event_selected(copy.deepcopy(self.canvas.events[cell]))
+        self.event_inspector.id_input.setFocus()
+        self.canvas.update()
+        return True
+
+    def copy_event_at(self, gx: int, gy: int) -> bool:
+        """Armazena uma cópia profunda do evento no clipboard interno do editor."""
+        event_data = self.canvas.events.get((gx, gy))
+        if event_data is None:
+            return False
+        self.event_clipboard = copy.deepcopy(event_data)
+        return True
+
+    def paste_event_at(self, gx: int, gy: int) -> dict[str, Any] | None:
+        """Cola o evento do clipboard interno na célula indicada com ID único."""
+        if self.event_clipboard is None:
+            return None
+        return self.canvas.paste_event_at(gx, gy, self.event_clipboard)
+
+    def duplicate_event_at(self, gx: int, gy: int) -> dict[str, Any] | None:
+        """Duplica o evento na célula indicada para a primeira célula livre adjacente."""
+        return self.canvas.duplicate_event_at(gx, gy)
+
+    def delete_event_at(self, gx: int, gy: int) -> bool:
+        """Remove o evento na célula indicada."""
+        return self.canvas.delete_event_at(gx, gy)
+
+    def build_event_context_menu(self, gx: int, gy: int) -> QMenu:
+        """Constrói o menu de contexto para evento existente ou célula vazia."""
+        menu = QMenu(self)
+        if (gx, gy) in self.canvas.events:
+            edit_action = menu.addAction("Editar")
+            edit_action.triggered.connect(lambda _checked=False: self.edit_event_at(gx, gy))
+            copy_action = menu.addAction("Copiar")
+            copy_action.triggered.connect(lambda _checked=False: self.copy_event_at(gx, gy))
+            duplicate_action = menu.addAction("Duplicar")
+            duplicate_action.triggered.connect(
+                lambda _checked=False: self.duplicate_event_at(gx, gy)
+            )
+            delete_action = menu.addAction("Deletar")
+            delete_action.triggered.connect(lambda _checked=False: self.delete_event_at(gx, gy))
+        else:
+            new_action = menu.addAction("Novo Evento")
+            new_action.triggered.connect(
+                lambda _checked=False: self.canvas.create_event_at(gx, gy)
+            )
+            paste_action = menu.addAction("Colar")
+            paste_action.setEnabled(self.event_clipboard is not None)
+            paste_action.triggered.connect(lambda _checked=False: self.paste_event_at(gx, gy))
+        return menu
+
+    def _open_event_context_menu(self, gx: int, gy: int, global_pos: QPoint) -> None:
+        menu = self.build_event_context_menu(gx, gy)
+        menu.exec(global_pos)
 
     def _on_event_mode_changed(self, enabled: bool) -> None:
         if hasattr(self, "event_mode_action"):

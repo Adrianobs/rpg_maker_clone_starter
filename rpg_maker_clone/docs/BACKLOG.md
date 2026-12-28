@@ -73,7 +73,7 @@ Registro de próximas mudanças planejadas em formato flexível (intenção e es
 
 ---
 
-## 10. 016-ux-eventos-context-menu
+## 10. 016-ux-eventos-context-menu (Concluído)
 - **Tipo / Capacidades:** `MODIFIED` em `editor_interface`
 - **Criação explícita de eventos:** Na camada de eventos, um evento só deve ser criado ao dar **duplo clique** em uma célula vazia ou ao clicar com o **botão direito** na célula vazia e escolher *"Novo Evento"*. Cliques simples não criam eventos.
 - **Deleção e atalhos:** Permitir deletar o evento selecionado pressionando a tecla `Delete` ou clicando com o botão direito → *"Deletar"*.

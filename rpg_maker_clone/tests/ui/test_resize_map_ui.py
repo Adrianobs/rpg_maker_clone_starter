@@ -88,12 +88,12 @@ def test_default_editor_window_resize_syncs_canvas_minimap_events_and_undo_redo(
         pos=QPoint(10 * ts + ts // 2, 8 * ts + ts // 2),
     )
     window.event_mode_action.setChecked(True)
-    qtbot.mouseClick(
+    qtbot.mouseDClick(
         canvas,
         Qt.MouseButton.LeftButton,
         pos=QPoint(2 * ts + ts // 2, 2 * ts + ts // 2),
     )
-    qtbot.mouseClick(
+    qtbot.mouseDClick(
         canvas,
         Qt.MouseButton.LeftButton,
         pos=QPoint(12 * ts + ts // 2, 10 * ts + ts // 2),
