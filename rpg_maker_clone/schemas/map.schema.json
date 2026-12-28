@@ -42,6 +42,30 @@
       "type": "string",
       "minLength": 1
     },
+    "tileset_path": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "autotile_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "autotile_path": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "parent_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "camadas": {
       "type": "array",
       "minItems": 5,

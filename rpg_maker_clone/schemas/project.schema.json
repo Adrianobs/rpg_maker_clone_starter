@@ -27,6 +27,38 @@
         48,
         64
       ]
+    },
+    "mapas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "nome",
+          "parent_id",
+          "arquivo"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "nome": {
+            "type": "string",
+            "minLength": 1
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "arquivo": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
     }
   }
 }

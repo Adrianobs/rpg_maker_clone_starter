@@ -45,6 +45,10 @@ def create_map(
     altura: int,
     tamanho_tile: int = 32,
     tileset_id: str = DEFAULT_TILESET_ID,
+    tileset_path: str | None = None,
+    autotile_id: str | None = None,
+    autotile_path: str | None = None,
+    parent_id: str | None = None,
 ) -> dict[str, Any]:
     """Cria um mapa válido com exatamente 5 camadas preenchidas com -1."""
     camadas = [
@@ -70,6 +74,14 @@ def create_map(
         "eventos": [],
         "colisao": [[0 for _ in range(largura)] for _ in range(altura)],
     }
+    if tileset_path is not None:
+        map_data["tileset_path"] = tileset_path
+    if autotile_id is not None:
+        map_data["autotile_id"] = autotile_id
+    if autotile_path is not None:
+        map_data["autotile_path"] = autotile_path
+    if parent_id is not None:
+        map_data["parent_id"] = parent_id
     validate_map_data(map_data)
     return map_data
 

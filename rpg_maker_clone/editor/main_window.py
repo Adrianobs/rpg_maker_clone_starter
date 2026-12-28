@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import subprocess
 import sys
@@ -29,7 +30,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.map_data import resize_map, save_map
+from core.map_data import create_map, resize_map, save_map
+from core.project_data import (
+    add_map_node,
+    create_project,
+    remove_map_node,
+    update_map_node,
+)
 from core.tileset import resolve_tileset_path
 from core.variables import VariableStore
 from editor.collapsible_section import CollapsibleSection
@@ -37,6 +44,8 @@ from editor.event_inspector import EventInspector
 from editor.icons import create_icon
 from editor.layer_panel import LayerPanel
 from editor.map_canvas import MapCanvas
+from editor.map_config_dialog import MapConfigDialog
+from editor.map_tree_panel import MapTreePanel
 from editor.minimap import MinimapWidget
 from editor.tileset_palette import TilesetPalette
 from editor.variables_dialog import VariablesDialog
@@ -140,10 +149,43 @@ class EditorMainWindow(QMainWindow):
         palette_layout.addWidget(self.tileset_palette)
         self.palette_panel.setMinimumWidth(180)
 
-        # Placeholder para Árvore de Mapas
-        self.map_tree_placeholder = QLabel("Mapa atual (Árvore de Mapas em breve)")
-        self.map_tree_placeholder.setWordWrap(True)
-        self.map_tree_placeholder.setContentsMargins(6, 6, 6, 6)
+        # Árvore de Mapas (barra lateral esquerda)
+        initial_map = self.canvas.map_data
+        initial_id = str(initial_map.get("id") or "mapa_001")
+        initial_name = str(initial_map.get("nome") or "Mapa Inicial")
+        initial_map["id"] = initial_id
+        initial_map["nome"] = initial_name
+        self.active_map_id: str = initial_id
+        self.maps: dict[str, dict[str, Any]] = {initial_id: initial_map}
+        self._map_counter = 1
+        self.project_data: dict[str, Any] = create_project(
+            nome="Projeto RPG",
+            mapa_inicial=initial_id,
+            tamanho_tile_padrao=int(initial_map.get("tamanho_tile", 32)),
+            mapas=[
+                {
+                    "id": initial_id,
+                    "nome": initial_name,
+                    "parent_id": initial_map.get("parent_id"),
+                    "arquivo": f"maps/{initial_id}.json",
+                }
+            ],
+        )
+
+        self.map_tree_panel = MapTreePanel()
+        self.map_tree_panel.populate(
+            self.project_data.get("mapas", []),
+            active_map_id=self.active_map_id,
+        )
+        self.map_tree_panel.map_selected.connect(self.switch_active_map)
+        self.map_tree_panel.new_map_requested.connect(
+            lambda: self.create_new_map(parent_id=None)
+        )
+        self.map_tree_panel.new_submap_requested.connect(
+            lambda parent_id: self.create_new_map(parent_id=parent_id)
+        )
+        self.map_tree_panel.configure_map_requested.connect(self.open_map_config_dialog)
+        self.map_tree_panel.delete_map_requested.connect(self.delete_map)
 
         # Minimapa
         self.minimap = MinimapWidget(
@@ -176,7 +218,7 @@ class EditorMainWindow(QMainWindow):
         # Seções colapsáveis na barra lateral esquerda única
         self.palette_section = CollapsibleSection("Paleta de Tileset", self.palette_panel)
         self.map_tree_section = CollapsibleSection(
-            "Árvore de Mapas", self.map_tree_placeholder
+            "Árvore de Mapas", self.map_tree_panel
         )
         self.layers_section = CollapsibleSection("Camadas", self.layer_panel)
         self.minimap_section = CollapsibleSection("Minimapa", self.minimap)
@@ -227,6 +269,7 @@ class EditorMainWindow(QMainWindow):
     def _install_space_pan_filters(self) -> None:
         for widget in (
             self.layer_panel.layer_list,
+            self.map_tree_panel.tree,
             self.tileset_palette,
             self.tileset_palette.grid,
             self.canvas_scroll,
@@ -584,8 +627,169 @@ class EditorMainWindow(QMainWindow):
     def resize_active_map(self, nova_largura: int, nova_altura: int) -> dict[str, Any]:
         """Redimensiona o mapa ativo via core/map_data.py e sincroniza toda a interface."""
         resized = resize_map(self.canvas.map_data, nova_largura, nova_altura)
+        self.maps[self.active_map_id] = resized
         self.canvas.set_map_data(resized, record_history=True)
         return self.canvas.map_data
+
+    def _apply_tileset_for_map(self, map_data: dict[str, Any]) -> None:
+        """Recarrega a paleta e o canvas com o PNG do mapa, usando fallback seguro se ausente."""
+        raw_path = map_data.get("tileset_path")
+        if raw_path:
+            tileset_path: Path | None = Path(str(raw_path))
+        else:
+            tileset_path = resolve_tileset_path(map_data.get("tileset_id"))
+        if tileset_path is not None and tileset_path.exists():
+            self.tileset_palette.load_tileset(tileset_path, tile_size=self.canvas.tile_size)
+            self.canvas.set_tileset_path(tileset_path)
+        else:
+            self.tileset_palette.load_tileset(None, tile_size=self.canvas.tile_size)
+            self.canvas.set_tileset_path(None)
+        self.canvas.set_active_tile_id(self.tileset_palette.selected_tile_id)
+        self.minimap.update()
+
+    def _next_map_id(self) -> str:
+        while True:
+            self._map_counter += 1
+            candidate = f"mapa_{self._map_counter:03d}"
+            if candidate not in self.maps:
+                return candidate
+
+    def create_new_map(
+        self,
+        parent_id: str | None = None,
+        nome: str | None = None,
+        largura: int | None = None,
+        altura: int | None = None,
+        tileset_path: str | None = None,
+        autotile_path: str | None = None,
+    ) -> dict[str, Any]:
+        """Cria um novo mapa raiz ou submapa, adiciona à árvore e o torna ativo."""
+        new_id = self._next_map_id()
+        map_name = nome or (
+            f"Submapa {self._map_counter}" if parent_id else f"Mapa {self._map_counter}"
+        )
+        width = int(largura) if largura is not None else int(self.canvas.map_data.get("largura", 20))
+        height = int(altura) if altura is not None else int(self.canvas.map_data.get("altura", 15))
+        tile_size = int(self.canvas.map_data.get("tamanho_tile", 32))
+        tileset_id = str(self.canvas.map_data.get("tileset_id") or "default")
+
+        new_map = create_map(
+            map_id=new_id,
+            nome=map_name,
+            largura=width,
+            altura=height,
+            tamanho_tile=tile_size,
+            tileset_id=tileset_id,
+            tileset_path=tileset_path,
+            autotile_path=autotile_path,
+            parent_id=parent_id,
+        )
+        self.maps[new_id] = new_map
+        self.project_data = add_map_node(
+            self.project_data,
+            map_id=new_id,
+            nome=map_name,
+            parent_id=parent_id,
+        )
+        self.map_tree_panel.populate(
+            self.project_data.get("mapas", []),
+            active_map_id=new_id,
+        )
+        self.switch_active_map(new_id)
+        return new_map
+
+    def switch_active_map(self, map_id: str) -> None:
+        """Alterna o mapa ativo mantendo canvas, minimapa, camadas e inspetor sincronizados."""
+        if map_id not in self.maps:
+            return
+        self.maps[self.active_map_id] = copy.deepcopy(self.canvas.map_data)
+        self.active_map_id = map_id
+        target_map = self.maps[map_id]
+        self.canvas.selected_event_cell = None
+        self.canvas.set_map_data(target_map, record_history=False)
+        self._apply_tileset_for_map(self.canvas.map_data)
+        self._on_canvas_event_selection_cleared()
+        self.map_tree_panel.select_map(map_id)
+        self._update_inspector()
+
+    def configure_map(
+        self,
+        map_id: str,
+        nome: str,
+        largura: int,
+        altura: int,
+        tileset_path: str | None = None,
+        autotile_path: str | None = None,
+    ) -> dict[str, Any]:
+        """Atualiza nome, dimensões, tileset e autotile de um mapa e sincroniza a UI."""
+        if map_id not in self.maps:
+            raise ValueError(f"Mapa '{map_id}' não encontrado.")
+        target = self.maps[map_id]
+        cur_w = int(target.get("largura", 1))
+        cur_h = int(target.get("altura", 1))
+        if largura != cur_w or altura != cur_h:
+            target = resize_map(target, largura, altura)
+        if nome:
+            target["nome"] = nome
+        target["tileset_path"] = tileset_path
+        target["autotile_path"] = autotile_path
+        self.maps[map_id] = target
+        self.project_data = update_map_node(
+            self.project_data,
+            map_id=map_id,
+            nome=target["nome"],
+        )
+        self.map_tree_panel.populate(
+            self.project_data.get("mapas", []),
+            active_map_id=self.active_map_id,
+        )
+        if map_id == self.active_map_id:
+            self.canvas.set_map_data(target, record_history=True)
+            self._apply_tileset_for_map(self.canvas.map_data)
+        return target
+
+    def open_map_config_dialog(self, map_id: str | None = None) -> MapConfigDialog | None:
+        """Abre o diálogo 'Configurar Mapa' para o nó indicado e aplica as alterações."""
+        target_id = map_id or self.active_map_id
+        if target_id not in self.maps:
+            return None
+        target = self.maps[target_id]
+        dialog = MapConfigDialog(
+            nome=str(target.get("nome", "")),
+            largura=int(target.get("largura", 1)),
+            altura=int(target.get("altura", 1)),
+            tileset_path=target.get("tileset_path"),
+            autotile_path=target.get("autotile_path"),
+            parent=self,
+        )
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.configure_map(
+                map_id=target_id,
+                nome=dialog.selected_name() or str(target.get("nome", "")),
+                largura=dialog.selected_width(),
+                altura=dialog.selected_height(),
+                tileset_path=dialog.selected_tileset_path(),
+                autotile_path=dialog.selected_autotile_path(),
+            )
+        return dialog
+
+    def delete_map(self, map_id: str) -> None:
+        """Remove um mapa (e descendentes), impedindo excluir o único mapa existente."""
+        if len(self.project_data.get("mapas", [])) <= 1:
+            return
+        self.project_data = remove_map_node(self.project_data, map_id)
+        remaining_ids = {m["id"] for m in self.project_data.get("mapas", [])}
+        self.maps = {mid: data for mid, data in self.maps.items() if mid in remaining_ids}
+        next_active = (
+            self.active_map_id
+            if self.active_map_id in remaining_ids
+            else str(self.project_data["mapa_inicial"])
+        )
+        self.map_tree_panel.populate(
+            self.project_data.get("mapas", []),
+            active_map_id=next_active,
+        )
+        self.switch_active_map(next_active)
 
     def open_resize_map_dialog(self) -> ResizeMapDialog:
         """Abre o diálogo 'Redimensionar Mapa' e aplica as novas dimensões se confirmado."""

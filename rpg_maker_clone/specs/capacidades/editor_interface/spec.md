@@ -3,7 +3,11 @@
 ## Requirements
 
 ### Requirement: Janela principal redimensionável para monitores wide e ultrawide
-O sistema MUST exibir uma janela principal em `PySide6` usando `QSplitter` horizontal com **barra lateral esquerda única** (consolidando Paleta de Tileset, espaço/placeholder para Árvore de Mapas, `LayerPanel`, `MinimapWidget` e `EventInspector`) e canvas central à direita, **sem barra lateral direita**. A barra lateral esquerda MUST usar `QSplitter` vertical e seções colapsáveis que permitam redimensionar alturas e minimizar/expandir cada painel individualmente.
+O sistema MUST exibir na barra lateral esquerda, logo abaixo da Paleta de Tileset e dentro da seção colapsável com divisória redimensionável (`collapsible_section.py` / `QSplitter`), o widget real de **Árvore de Mapas** (`QTreeWidget`), sem barra lateral direita.
+
+#### Scenario: Árvore de mapas visível e colapsável na barra lateral esquerda
+- **WHEN** o usuário abre o `EditorMainWindow`
+- **THEN** a seção "Árvore de Mapas" contém o `QTreeWidget` logo abaixo da paleta de tiles, podendo ser redimensionada pelo splitter vertical e minimizada/expandida pelo cabeçalho
 
 #### Scenario: Redimensionamento de divisores e ausência de barra lateral direita
 - **WHEN** o usuário abre o `EditorMainWindow` e redimensiona o `QSplitter` horizontal entre a barra lateral esquerda e o canvas central
@@ -163,3 +167,28 @@ O sistema MUST exibir um minimapa com a visão geral das camadas visíveis do ma
 
 ### Requirement: Modo opcional de autotile ao pintar
 O sistema MUST oferecer um modo opcional no editor que, quando ativado, usa o cálculo de autotile de `core/` para ajustar automaticamente bordas e cantos ao pintar grama, água ou estrada tanto por clique quanto durante o arraste contínuo do pincel.
+
+### Requirement: Navegação e criação de mapas e submapas na árvore
+O sistema MUST permitir criar mapas raiz e submapas (macro e micro regiões) e trocar o mapa ativo no canvas ao selecionar outro nó na árvore de mapas, mantendo `canvas`, `minimap`, `layer_panel` e `event_inspector` sincronizados na nova referência do mapa ativo.
+
+#### Scenario: Criar submapa e alternar mapa ativo
+- **WHEN** o usuário cria um submapa abaixo do mapa inicial na árvore e seleciona esse submapa
+- **THEN** o submapa aparece como filho do mapa inicial na árvore, o canvas/minimap/layer_panel passam a exibir o novo mapa ativo e o inspetor de eventos é ocultado se não houver evento selecionado
+
+### Requirement: Menu de contexto e diálogo de configuração por mapa
+O sistema MUST exibir um menu de contexto ao clicar com o botão direito em um mapa na árvore com as opções **Novo mapa**, **Novo submapa**, **Configurar mapa** e **Deletar mapa** (impedindo deletar o único mapa existente). A opção **Configurar mapa** MUST abrir um diálogo para editar **nome**, **largura/altura**, **imagem PNG do tileset** e **folha de autotile** opcional.
+
+#### Scenario: Configurar nome, dimensões e tileset via diálogo
+- **WHEN** o usuário abre "Configurar mapa" pelo menu de contexto, altera nome, largura/altura e caminho do tileset PNG e confirma
+- **THEN** o mapa ativo é atualizado (redimensionado se necessário), o rótulo na árvore reflete o novo nome e a paleta/canvas/minimap refletem as novas dimensões e o novo tileset
+
+#### Scenario: Proteção ao tentar deletar o único mapa
+- **WHEN** existe apenas um mapa na árvore e o usuário abre o menu de contexto
+- **THEN** a ação "Deletar mapa" está desabilitada e o mapa permanece na árvore
+
+### Requirement: Troca automática de tileset temático por imagem PNG ao trocar mapa
+O sistema MUST recarregar automaticamente a paleta de tileset e o canvas com a imagem PNG associada ao mapa selecionado na árvore, mantendo fallback visual seguro caso o arquivo PNG não exista.
+
+#### Scenario: Trocar para mapa com PNG inexistente não quebra o editor
+- **WHEN** o usuário seleciona ou configura um mapa apontando para um arquivo PNG inexistente
+- **THEN** o editor não lança exceção não tratada e exibe fallback visual seguro na paleta e no canvas

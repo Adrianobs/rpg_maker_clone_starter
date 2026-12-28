@@ -65,7 +65,7 @@ Registro de próximas mudanças planejadas em formato flexível (intenção e es
 
 ---
 
-## 9. 015-arvore-de-mapas-e-tilesets-tematicos
+## 9. 015-arvore-de-mapas-e-tilesets-tematicos (Concluído)
 - **Tipo / Capacidades:** `ADDED` / `MODIFIED` em `core_dados` + `editor_interface` + `schemas/`
 - **Árvore hierárquica de mapas:** Adicionar uma visão em árvore (macro e micro regiões, permitindo mapas "dentro" de outros mapas) na barra lateral esquerda, logo abaixo da paleta de tiles, com divisória redimensionável e opção de minimizar ambos.
 - **Menu de contexto nos mapas (botão direito):** Ao clicar com o botão direito em um mapa na árvore, exibir menu com opções para configurar o mapa — incluindo **tamanho (largura/altura)**, **qual tileset será utilizado** e **qual folha de autotile será associada** (em vez de um botão global na toolbar).

@@ -57,3 +57,25 @@ O sistema MUST suportar a propriedade opcional `colisao` no contrato de mapa (`s
 #### Scenario: Redimensionamento preserva a matriz de colisão
 - **WHEN** um mapa com células bloqueadas em `colisao` é redimensionado para dimensões maiores ou menores via `resize_map`
 - **THEN** as células na região comum são preservadas, novas células recebem `0` ao expandir, excedentes são recortados ao reduzir e o mapa permanece válido no schema
+
+### Requirement: Metadados de tileset e autotile por mapa
+O sistema MUST permitir associar opcionalmente `tileset_path`, `autotile_id`, `autotile_path` e `parent_id` a cada mapa em `schemas/map.schema.json` e `core/map_data.py`, mantendo compatibilidade retroativa com mapas antigos que contenham apenas `tileset_id`.
+
+#### Scenario: Mapa antigo sem campos opcionais continua válido
+- **WHEN** um mapa legado contendo apenas os campos obrigatórios (`id`, `nome`, `largura`, `altura`, `tamanho_tile`, `tileset_id`, `camadas`, `eventos`) é validado
+- **THEN** o mapa é aceito por `schemas/map.schema.json`
+
+#### Scenario: Mapa com tileset e autotile próprios é preservado ao redimensionar
+- **WHEN** um mapa com `tileset_path` e `autotile_path` definidos é redimensionado via `resize_map`
+- **THEN** o mapa retornado mantém `tileset_path`, `autotile_path` e `autotile_id` intactos e continua válido no schema
+
+### Requirement: Hierarquia de mapas no projeto
+O sistema MUST persistir a relação macro/micro região (mapas filhos dentro de mapas pais) em `schemas/project.schema.json` (campo opcional `mapas` com `id`, `nome`, `parent_id`, `arquivo`) e fornecer operações puras em `core/project_data.py` para adicionar, atualizar e remover mapas com validação.
+
+#### Scenario: Adicionar mapa raiz e submapa
+- **WHEN** um mapa raiz (`parent_id=None`) e um submapa (`parent_id=id_do_pai`) são adicionados ao projeto
+- **THEN** o projeto permanece válido contra `schemas/project.schema.json` e preserva a relação pai/filho ao salvar e recarregar em UTF-8
+
+#### Scenario: Impedir remoção do único mapa do projeto
+- **WHEN** o usuário tenta remover o único mapa existente em `core/project_data.py`
+- **THEN** o sistema levanta `ValueError` e mantém o mapa intacto
