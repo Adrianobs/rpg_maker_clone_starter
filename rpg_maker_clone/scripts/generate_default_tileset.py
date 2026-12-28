@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import argparse
+import colorsys
+import math
+import random
 import struct
 import sys
 import zlib
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -32,12 +37,25 @@ ROWS = 4
 WIDTH = COLS * TILE_SIZE
 HEIGHT = ROWS * TILE_SIZE
 
-AUTOTILE_TERRAIN_COUNT = 10
+AUTOTILE_TERRAIN_COUNT = 12
 AUTOTILE_WIDTH = AUTOTILE_COLS * TILE_SIZE
 AUTOTILE_HEIGHT = AUTOTILE_TERRAIN_COUNT * AUTOTILE_BLOCK_ROWS * TILE_SIZE
 
 Color = tuple[int, int, int, int]
 TRANSPARENT: Color = (0, 0, 0, 0)
+
+
+@dataclass(frozen=True)
+class AutotileSpec:
+    """Especificação visual de um bloco vertical de autotile."""
+
+    name: str
+    kind: str  # terrain, wall, roof, fence, rail, vegetation
+    base_color: Color
+    border_color: Color
+    detail_color: Color
+    outer_color: Color | None = None
+    pattern_id: int = 0
 
 
 def _make_png(width: int, height: int, pixels: bytearray) -> bytes:
@@ -427,6 +445,61 @@ def _draw_monument_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, row
     _draw_rect(pixels, buf_w, buf_h, col, row, 14, 12, 4, 7, (86, 156, 212, 255))
 
 
+def _blend_color(c1: Color, c2: Color, t: float) -> Color:
+    """Interpola linearmente duas cores RGBA."""
+    inv = 1.0 - t
+    return (
+        int(c1[0] * inv + c2[0] * t),
+        int(c1[1] * inv + c2[1] * t),
+        int(c1[2] * inv + c2[2] * t),
+        int(c1[3] * inv + c2[3] * t),
+    )
+
+
+def _hsv_to_rgba(h: float, s: float, v: float, a: int = 255) -> Color:
+    """Converte HSV (0..1) em tupla RGBA (0..255)."""
+    r, g, b = colorsys.hsv_to_rgb(h % 1.0, max(0.0, min(1.0, s)), max(0.0, min(1.0, v)))
+    return (int(r * 255), int(g * 255), int(b * 255), a)
+
+
+def _shift_color(
+    color: Color, hue_delta: float, sat_scale: float = 1.0, val_scale: float = 1.0
+) -> Color:
+    """Aplica deslocamento determinístico de matiz/saturação/brilho preservando alpha."""
+    if color[3] == 0:
+        return color
+    h, s, v = colorsys.rgb_to_hsv(color[0] / 255.0, color[1] / 255.0, color[2] / 255.0)
+    return _hsv_to_rgba(h + hue_delta, s * sat_scale, v * val_scale, color[3])
+
+
+def _recolor_tile(
+    pixels: bytearray,
+    buf_w: int,
+    col: int,
+    row: int,
+    hue_delta: float,
+    sat_scale: float,
+    val_scale: float,
+    variant_idx: int,
+) -> None:
+    """Recolore pixels opacos de um tile 32x32 preservando transparência RGBA real."""
+    ox, oy = col * TILE_SIZE, row * TILE_SIZE
+    accent_applied = False
+    for y in range(TILE_SIZE):
+        for x in range(TILE_SIZE):
+            idx = ((oy + y) * buf_w + (ox + x)) * 4
+            a = pixels[idx + 3]
+            if a == 0:
+                continue
+            r, g, b = pixels[idx], pixels[idx + 1], pixels[idx + 2]
+            nr, ng, nb, na = _shift_color((r, g, b, a), hue_delta, sat_scale, val_scale)
+            if not accent_applied and ((x + y + variant_idx) % 7 == 0):
+                nr = (nr + (variant_idx * 17) % 31) % 256
+                ng = (ng + (variant_idx * 23) % 31) % 256
+                accent_applied = True
+            pixels[idx : idx + 4] = bytes((nr, ng, nb, na))
+
+
 def _draw_autotile_variant(
     pixels: bytearray,
     col: int,
@@ -435,9 +508,26 @@ def _draw_autotile_variant(
     base_color: Color,
     border_color: Color,
     detail_color: Color,
+    *,
+    buf_w: int = AUTOTILE_WIDTH,
+    buf_h: int = AUTOTILE_HEIGHT,
+    is_overlay: bool = False,
+    outer_color: Color | None = None,
+    pattern_id: int = 0,
 ) -> None:
-    """Desenha uma variante 8-vizinhos com bordas orgânicas, cantos internos e RGBA."""
-    _fill_tile(pixels, AUTOTILE_WIDTH, AUTOTILE_HEIGHT, col, row, TRANSPARENT)
+    """Desenha uma variante 8-vizinhos.
+
+    Terrenos base (`is_overlay=False`) preenchem toda a célula 32x32 com transição suave
+    estilo RPG Maker nas bordas (sem pixels transparentes). Elementos de sobreposição
+    (`is_overlay=True`) preservam fundo transparente RGBA real (`alpha == 0`).
+    """
+    bg_color = (
+        TRANSPARENT
+        if is_overlay
+        else (outer_color if outer_color is not None else _blend_color(border_color, (96, 74, 52, 255), 0.35))
+    )
+    _fill_tile(pixels, buf_w, buf_h, col, row, bg_color)
+
     pad = 4
     border_w = 3
     x0 = 0 if (mask & BIT_WEST) else pad
@@ -450,34 +540,308 @@ def _draw_autotile_variant(
     inner_sw = bool((mask & BIT_SOUTH) and (mask & BIT_WEST) and not (mask & BIT_SOUTHWEST))
     inner_nw = bool((mask & BIT_NORTH) and (mask & BIT_WEST) and not (mask & BIT_NORTHWEST))
 
-    for y in range(y0, y1):
-        for x in range(x0, x1):
-            if (
+    soft_edge = _blend_color(bg_color, border_color, 0.5) if not is_overlay else border_color
+    inner_edge = _blend_color(border_color, base_color, 0.45)
+
+    for y in range(TILE_SIZE):
+        for x in range(TILE_SIZE):
+            ox, oy = col * TILE_SIZE + x, row * TILE_SIZE + y
+            in_main = x0 <= x < x1 and y0 <= y < y1
+            in_inner_cut = (
                 (inner_ne and x >= TILE_SIZE - pad and y < pad)
                 or (inner_se and x >= TILE_SIZE - pad and y >= TILE_SIZE - pad)
                 or (inner_sw and x < pad and y >= TILE_SIZE - pad)
                 or (inner_nw and x < pad and y < pad)
-            ):
+            )
+
+            if not in_main or in_inner_cut:
+                if not is_overlay:
+                    # Textura sutil na borda externa complementar (sem alpha == 0)
+                    dist_x = max(x0 - x, x - (x1 - 1), 0)
+                    dist_y = max(y0 - y, y - (y1 - 1), 0)
+                    if max(dist_x, dist_y) == 1:
+                        _set_px(pixels, buf_w, buf_h, ox, oy, soft_edge)
+                    elif ((x * 5 + y * 11) % 23) == 0:
+                        _set_px(
+                            pixels,
+                            buf_w,
+                            buf_h,
+                            ox,
+                            oy,
+                            _blend_color(bg_color, border_color, 0.25),
+                        )
                 continue
 
-            ox, oy = col * TILE_SIZE + x, row * TILE_SIZE + y
-            is_border = (
-                (not (mask & BIT_WEST) and x < x0 + border_w)
-                or (not (mask & BIT_EAST) and x >= x1 - border_w)
-                or (not (mask & BIT_NORTH) and y < y0 + border_w)
-                or (not (mask & BIT_SOUTH) and y >= y1 - border_w)
-                or (inner_ne and x >= TILE_SIZE - pad - border_w and y < pad + border_w)
-                or (inner_se and x >= TILE_SIZE - pad - border_w and y >= TILE_SIZE - pad - border_w)
-                or (inner_sw and x < pad + border_w and y >= TILE_SIZE - pad - border_w)
-                or (inner_nw and x < pad + border_w and y < pad + border_w)
-            )
-            if is_border:
+            dist_border = TILE_SIZE
+            if not (mask & BIT_WEST):
+                dist_border = min(dist_border, x - x0)
+            if not (mask & BIT_EAST):
+                dist_border = min(dist_border, (x1 - 1) - x)
+            if not (mask & BIT_NORTH):
+                dist_border = min(dist_border, y - y0)
+            if not (mask & BIT_SOUTH):
+                dist_border = min(dist_border, (y1 - 1) - y)
+            if inner_ne and x >= TILE_SIZE - pad - border_w and y < pad + border_w:
+                dist_border = min(dist_border, max((TILE_SIZE - pad - 1) - x, y - pad))
+            if inner_se and x >= TILE_SIZE - pad - border_w and y >= TILE_SIZE - pad - border_w:
+                dist_border = min(
+                    dist_border, max((TILE_SIZE - pad - 1) - x, (TILE_SIZE - pad - 1) - y)
+                )
+            if inner_sw and x < pad + border_w and y >= TILE_SIZE - pad - border_w:
+                dist_border = min(dist_border, max(x - pad, (TILE_SIZE - pad - 1) - y))
+            if inner_nw and x < pad + border_w and y < pad + border_w:
+                dist_border = min(dist_border, max(x - pad, y - pad))
+
+            if dist_border == 0:
                 color = border_color
-            elif ((x * 7 + y * 13) % 29) < 3:
-                color = detail_color
+            elif dist_border < border_w:
+                color = inner_edge
             else:
-                color = base_color
-            _set_px(pixels, AUTOTILE_WIDTH, AUTOTILE_HEIGHT, ox, oy, color)
+                pat = pattern_id % 5
+                if pat == 1:
+                    is_detail = ((y + pattern_id) % 6 == 0) and ((x + y) % 9 < 4)
+                elif pat == 2:
+                    is_detail = ((x * 3 + y * 5 + pattern_id) % 19) < 2
+                elif pat == 3:
+                    is_detail = ((x // 4 + y // 4 + pattern_id) % 3 == 0) and (
+                        x % 4 == 0 or y % 4 == 0
+                    )
+                elif pat == 4:
+                    is_detail = ((x + y * 2 + pattern_id) % 13) == 0
+                else:
+                    is_detail = ((x * 7 + y * 13 + pattern_id * 3) % 29) < 3
+                color = detail_color if is_detail else base_color
+            _set_px(pixels, buf_w, buf_h, ox, oy, color)
+
+
+def _draw_autotile_wall(
+    pixels: bytearray,
+    col: int,
+    row: int,
+    mask: int,
+    spec: AutotileSpec,
+    *,
+    buf_w: int,
+    buf_h: int,
+) -> None:
+    """Renderizador estrutural de parede de tijolos/pedra conectável."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, spec.base_color)
+    mortar = spec.border_color
+    highlight = spec.detail_color
+    brick_h = 8 if spec.pattern_id % 2 == 0 else 6
+
+    for y in range(TILE_SIZE):
+        for x in range(TILE_SIZE):
+            ox, oy = col * TILE_SIZE + x, row * TILE_SIZE + y
+            row_idx = y // brick_h
+            offset = 0 if row_idx % 2 == 0 else 8
+            is_mortar = (y % brick_h == 0) or ((x + offset) % 16 == 0)
+            is_top_cap = not (mask & BIT_NORTH) and y < 4
+            is_bottom_edge = not (mask & BIT_SOUTH) and y >= TILE_SIZE - 3
+            is_left_edge = not (mask & BIT_WEST) and x < 2
+            is_right_edge = not (mask & BIT_EAST) and x >= TILE_SIZE - 2
+
+            if is_left_edge or is_right_edge or is_bottom_edge:
+                color = mortar
+            elif is_top_cap:
+                color = highlight if y < 2 else _blend_color(spec.base_color, highlight, 0.5)
+            elif is_mortar:
+                color = mortar
+            elif y % brick_h == 1:
+                color = highlight
+            else:
+                color = spec.base_color
+            _set_px(pixels, buf_w, buf_h, ox, oy, color)
+
+
+def _draw_autotile_roof(
+    pixels: bytearray,
+    col: int,
+    row: int,
+    mask: int,
+    spec: AutotileSpec,
+    *,
+    buf_w: int,
+    buf_h: int,
+) -> None:
+    """Renderizador estrutural de telhado com telhas e recortes transparentes RGBA."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    pad = 3
+    x0 = 0 if (mask & BIT_WEST) else pad
+    x1 = TILE_SIZE if (mask & BIT_EAST) else TILE_SIZE - pad
+    y0 = 0 if (mask & BIT_NORTH) else pad
+    y1 = TILE_SIZE if (mask & BIT_SOUTH) else TILE_SIZE - pad
+
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            ox, oy = col * TILE_SIZE + x, row * TILE_SIZE + y
+            is_eave = not (mask & BIT_SOUTH) and y >= y1 - 3
+            is_ridge = not (mask & BIT_NORTH) and y < y0 + 2
+            shingle_row = (y + spec.pattern_id) % 6
+            shingle_col = (x + (y // 6) * 4) % 8
+            if is_eave or shingle_row == 5 or shingle_col == 0:
+                color = spec.border_color
+            elif is_ridge or shingle_row == 0:
+                color = spec.detail_color
+            else:
+                color = spec.base_color
+            _set_px(pixels, buf_w, buf_h, ox, oy, color)
+
+
+def _draw_autotile_fence(
+    pixels: bytearray,
+    col: int,
+    row: int,
+    mask: int,
+    spec: AutotileSpec,
+    *,
+    buf_w: int,
+    buf_h: int,
+) -> None:
+    """Renderizador estrutural de cerca conectável com fundo transparente RGBA."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    post_dark = spec.border_color
+    post_light = spec.base_color
+    accent = spec.detail_color
+
+    # Travessas horizontais para W e E
+    if mask & BIT_WEST:
+        _draw_rect(pixels, buf_w, buf_h, col, row, 0, 11, 16, 4, post_dark)
+        _draw_rect(pixels, buf_w, buf_h, col, row, 0, 12, 16, 2, post_light)
+        _draw_rect(pixels, buf_w, buf_h, col, row, 0, 19, 16, 4, post_dark)
+        _draw_rect(pixels, buf_w, buf_h, col, row, 0, 20, 16, 2, post_light)
+    if mask & BIT_EAST:
+        _draw_rect(pixels, buf_w, buf_h, col, row, 16, 11, 16, 4, post_dark)
+        _draw_rect(pixels, buf_w, buf_h, col, row, 16, 12, 16, 2, post_light)
+        _draw_rect(pixels, buf_w, buf_h, col, row, 16, 19, 16, 4, post_dark)
+        _draw_rect(pixels, buf_w, buf_h, col, row, 16, 20, 16, 2, post_light)
+
+    # Travessas verticais para N e S
+    if mask & BIT_NORTH:
+        _draw_rect(pixels, buf_w, buf_h, col, row, 13, 0, 6, 16, post_dark)
+        _draw_rect(pixels, buf_w, buf_h, col, row, 14, 0, 4, 16, post_light)
+    if mask & BIT_SOUTH:
+        _draw_rect(pixels, buf_w, buf_h, col, row, 13, 16, 6, 16, post_dark)
+        _draw_rect(pixels, buf_w, buf_h, col, row, 14, 16, 4, 16, post_light)
+
+    # Poste central sempre visível
+    _draw_rect(pixels, buf_w, buf_h, col, row, 12, 7, 8, 19, post_dark)
+    _draw_rect(pixels, buf_w, buf_h, col, row, 13, 8, 6, 17, post_light)
+    _draw_rect(pixels, buf_w, buf_h, col, row, 14, 8, 4, 2, accent)
+
+
+def _draw_autotile_rail(
+    pixels: bytearray,
+    col: int,
+    row: int,
+    mask: int,
+    spec: AutotileSpec,
+    *,
+    buf_w: int,
+    buf_h: int,
+) -> None:
+    """Renderizador estrutural de trilhos de trem conectáveis com fundo transparente RGBA."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    sleeper = spec.base_color
+    rail_dark = spec.border_color
+    rail_shine = spec.detail_color
+
+    conn_n = bool(mask & BIT_NORTH)
+    conn_s = bool(mask & BIT_SOUTH)
+    conn_w = bool(mask & BIT_WEST)
+    conn_e = bool(mask & BIT_EAST)
+
+    # Sem conexões: desenha trecho vertical padrão para visualização limpa
+    if not (conn_n or conn_s or conn_w or conn_e):
+        conn_n = conn_s = True
+
+    if conn_n or conn_s:
+        y_start = 0 if conn_n else 10
+        y_end = TILE_SIZE if conn_s else 22
+        for sy in range(y_start + 2, y_end, 6):
+            _draw_rect(pixels, buf_w, buf_h, col, row, 6, sy, 20, 3, sleeper)
+        _draw_rect(pixels, buf_w, buf_h, col, row, 9, y_start, 3, y_end - y_start, rail_dark)
+        _draw_rect(pixels, buf_w, buf_h, col, row, 10, y_start, 1, y_end - y_start, rail_shine)
+        _draw_rect(pixels, buf_w, buf_h, col, row, 20, y_start, 3, y_end - y_start, rail_dark)
+        _draw_rect(pixels, buf_w, buf_h, col, row, 21, y_start, 1, y_end - y_start, rail_shine)
+
+    if conn_w or conn_e:
+        x_start = 0 if conn_w else 10
+        x_end = TILE_SIZE if conn_e else 22
+        for sx in range(x_start + 2, x_end, 6):
+            _draw_rect(pixels, buf_w, buf_h, col, row, sx, 6, 3, 20, sleeper)
+        _draw_rect(pixels, buf_w, buf_h, col, row, x_start, 9, x_end - x_start, 3, rail_dark)
+        _draw_rect(pixels, buf_w, buf_h, col, row, x_start, 10, x_end - x_start, 1, rail_shine)
+        _draw_rect(pixels, buf_w, buf_h, col, row, x_start, 20, x_end - x_start, 3, rail_dark)
+        _draw_rect(pixels, buf_w, buf_h, col, row, x_start, 21, x_end - x_start, 1, rail_shine)
+
+
+def _draw_autotile_vegetation(
+    pixels: bytearray,
+    col: int,
+    row: int,
+    mask: int,
+    spec: AutotileSpec,
+    *,
+    buf_w: int,
+    buf_h: int,
+) -> None:
+    """Renderizador estrutural de vegetação conectável (árvores, arbustos, flores) RGBA."""
+    _draw_autotile_variant(
+        pixels,
+        col,
+        row,
+        mask,
+        spec.base_color,
+        spec.border_color,
+        spec.detail_color,
+        buf_w=buf_w,
+        buf_h=buf_h,
+        is_overlay=True,
+    )
+    # Adiciona tufos/flores/frutos extras para diferenciar claramente de terrenos lisos
+    for i in range(4):
+        fx = 7 + ((i * 7 + spec.pattern_id * 3) % 18)
+        fy = 7 + ((i * 5 + spec.pattern_id * 5) % 18)
+        _draw_rect(pixels, buf_w, buf_h, col, row, fx, fy, 3, 3, spec.detail_color)
+
+
+def _draw_autotile_by_spec(
+    pixels: bytearray,
+    col: int,
+    row: int,
+    mask: int,
+    spec: AutotileSpec,
+    *,
+    buf_w: int,
+    buf_h: int,
+) -> None:
+    """Despacha o desenho da variante para o renderizador estrutural correspondente."""
+    if spec.kind == "wall":
+        _draw_autotile_wall(pixels, col, row, mask, spec, buf_w=buf_w, buf_h=buf_h)
+    elif spec.kind == "roof":
+        _draw_autotile_roof(pixels, col, row, mask, spec, buf_w=buf_w, buf_h=buf_h)
+    elif spec.kind == "fence":
+        _draw_autotile_fence(pixels, col, row, mask, spec, buf_w=buf_w, buf_h=buf_h)
+    elif spec.kind == "rail":
+        _draw_autotile_rail(pixels, col, row, mask, spec, buf_w=buf_w, buf_h=buf_h)
+    elif spec.kind == "vegetation":
+        _draw_autotile_vegetation(pixels, col, row, mask, spec, buf_w=buf_w, buf_h=buf_h)
+    else:
+        _draw_autotile_variant(
+            pixels,
+            col,
+            row,
+            mask,
+            spec.base_color,
+            spec.border_color,
+            spec.detail_color,
+            buf_w=buf_w,
+            buf_h=buf_h,
+            is_overlay=False,
+            outer_color=spec.outer_color,
+            pattern_id=spec.pattern_id,
+        )
 
 
 def _draw_table_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, row: int) -> None:
@@ -624,8 +988,54 @@ def _draw_open_chest_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, r
     _draw_rect(pixels, buf_w, buf_h, col, row, 6, 16, 20, 2, (226, 190, 62, 255))
 
 
-def generate_default_tileset(output_path: Path | None = None) -> Path:
-    """Gera o tileset 32x32 RGBA padrão (256x128px) contendo apenas objetos únicos/pontuais."""
+def _base_tile_drawers() -> list:
+    """Retorna os 32 desenhadores padrão de objetos únicos RGBA."""
+    return [
+        _draw_door_rgba,
+        _draw_arch_door_rgba,
+        _draw_window_rgba,
+        _draw_stained_window_rgba,
+        _draw_chimney_rgba,
+        _draw_signpost_rgba,
+        _draw_chest_rgba,
+        _draw_open_chest_rgba,
+        _draw_table_rgba,
+        _draw_chair_rgba,
+        _draw_bed_rgba,
+        _draw_bookshelf_rgba,
+        _draw_cabinet_rgba,
+        _draw_rug_rgba,
+        _draw_barrel_rgba,
+        _draw_crate_rgba,
+        _draw_lamp_rgba,
+        _draw_well_rgba,
+        _draw_campfire_rgba,
+        _draw_monument_rgba,
+        _draw_bench_rgba,
+        _draw_fountain_rgba,
+        _draw_statue_rgba,
+        _draw_banner_rgba,
+        _draw_boulder_rgba,
+        _draw_stump_rgba,
+        lambda p, w, h, c, r: _draw_fence_rgba(p, w, h, c, r, "h"),
+        lambda p, w, h, c, r: _draw_fence_rgba(p, w, h, c, r, "v"),
+        lambda p, w, h, c, r: _draw_fence_rgba(p, w, h, c, r, "corner"),
+        _draw_pot_plant_rgba,
+        _draw_sack_rgba,
+        _draw_anvil_rgba,
+    ]
+
+
+def generate_default_tileset(
+    output_path: Path | None = None,
+    *,
+    tile_count: int = COLS * ROWS,
+    seed: int = 42,
+) -> Path:
+    """Gera o tileset 32x32 RGBA contendo objetos únicos/pontuais com variação procedural."""
+    if tile_count < 1:
+        raise ValueError("tile_count deve ser >= 1")
+
     target = (
         Path(output_path)
         if output_path is not None
@@ -633,54 +1043,207 @@ def generate_default_tileset(output_path: Path | None = None) -> Path:
     )
     target.parent.mkdir(parents=True, exist_ok=True)
 
-    pixels = bytearray(WIDTH * HEIGHT * 4)
+    cols = COLS
+    rows = math.ceil(tile_count / cols)
+    buf_w = cols * TILE_SIZE
+    buf_h = rows * TILE_SIZE
+    pixels = bytearray(buf_w * buf_h * 4)
 
-    # Linha 0: portas, janelas, chaminé, placa e baús (objetos únicos RGBA)
-    _draw_door_rgba(pixels, WIDTH, HEIGHT, 0, 0)
-    _draw_arch_door_rgba(pixels, WIDTH, HEIGHT, 1, 0)
-    _draw_window_rgba(pixels, WIDTH, HEIGHT, 2, 0)
-    _draw_stained_window_rgba(pixels, WIDTH, HEIGHT, 3, 0)
-    _draw_chimney_rgba(pixels, WIDTH, HEIGHT, 4, 0)
-    _draw_signpost_rgba(pixels, WIDTH, HEIGHT, 5, 0)
-    _draw_chest_rgba(pixels, WIDTH, HEIGHT, 6, 0)
-    _draw_open_chest_rgba(pixels, WIDTH, HEIGHT, 7, 0)
+    drawers = _base_tile_drawers()
+    rng = random.Random(seed)
+    golden_ratio = 0.6180339887498949
 
-    # Linha 1: móveis e itens de interior (objetos únicos RGBA)
-    _draw_table_rgba(pixels, WIDTH, HEIGHT, 0, 1)
-    _draw_chair_rgba(pixels, WIDTH, HEIGHT, 1, 1)
-    _draw_bed_rgba(pixels, WIDTH, HEIGHT, 2, 1)
-    _draw_bookshelf_rgba(pixels, WIDTH, HEIGHT, 3, 1)
-    _draw_cabinet_rgba(pixels, WIDTH, HEIGHT, 4, 1)
-    _draw_rug_rgba(pixels, WIDTH, HEIGHT, 5, 1)
-    _draw_barrel_rgba(pixels, WIDTH, HEIGHT, 6, 1)
-    _draw_crate_rgba(pixels, WIDTH, HEIGHT, 7, 1)
+    for idx in range(tile_count):
+        col = idx % cols
+        row = idx // cols
+        drawers[idx % len(drawers)](pixels, buf_w, buf_h, col, row)
 
-    # Linha 2: praça, iluminação e marcos (objetos únicos RGBA)
-    _draw_lamp_rgba(pixels, WIDTH, HEIGHT, 0, 2)
-    _draw_well_rgba(pixels, WIDTH, HEIGHT, 1, 2)
-    _draw_campfire_rgba(pixels, WIDTH, HEIGHT, 2, 2)
-    _draw_monument_rgba(pixels, WIDTH, HEIGHT, 3, 2)
-    _draw_bench_rgba(pixels, WIDTH, HEIGHT, 4, 2)
-    _draw_fountain_rgba(pixels, WIDTH, HEIGHT, 5, 2)
-    _draw_statue_rgba(pixels, WIDTH, HEIGHT, 6, 2)
-    _draw_banner_rgba(pixels, WIDTH, HEIGHT, 7, 2)
+        if idx >= len(drawers) or seed != 42:
+            hue_delta = ((idx * golden_ratio) + rng.uniform(0.05, 0.95)) % 1.0
+            sat_scale = rng.uniform(0.75, 1.25)
+            val_scale = rng.uniform(0.78, 1.18)
+            _recolor_tile(pixels, buf_w, col, row, hue_delta, sat_scale, val_scale, idx + 1)
 
-    # Linha 3: cercas pontuais e decorações de cenário (objetos únicos RGBA)
-    _draw_boulder_rgba(pixels, WIDTH, HEIGHT, 0, 3)
-    _draw_stump_rgba(pixels, WIDTH, HEIGHT, 1, 3)
-    _draw_fence_rgba(pixels, WIDTH, HEIGHT, 2, 3, "h")
-    _draw_fence_rgba(pixels, WIDTH, HEIGHT, 3, 3, "v")
-    _draw_fence_rgba(pixels, WIDTH, HEIGHT, 4, 3, "corner")
-    _draw_pot_plant_rgba(pixels, WIDTH, HEIGHT, 5, 3)
-    _draw_sack_rgba(pixels, WIDTH, HEIGHT, 6, 3)
-    _draw_anvil_rgba(pixels, WIDTH, HEIGHT, 7, 3)
-
-    target.write_bytes(_make_png(WIDTH, HEIGHT, pixels))
+    target.write_bytes(_make_png(buf_w, buf_h, pixels))
     return target
 
 
-def generate_default_autotile(output_path: Path | None = None) -> Path:
-    """Gera a folha dedicada de autotile 32x32 RGBA (128x3840px, 10 terrenos verticais)."""
+DEFAULT_AUTOTILE_SPECS: tuple[AutotileSpec, ...] = (
+    AutotileSpec(
+        "grama",
+        "terrain",
+        (66, 148, 70, 255),
+        (44, 108, 48, 255),
+        (102, 188, 96, 255),
+        outer_color=(126, 92, 58, 255),
+        pattern_id=0,
+    ),
+    AutotileSpec(
+        "agua",
+        "terrain",
+        (40, 112, 190, 255),
+        (156, 210, 244, 255),
+        (84, 160, 228, 255),
+        outer_color=(206, 186, 124, 255),
+        pattern_id=1,
+    ),
+    AutotileSpec(
+        "areia",
+        "terrain",
+        (218, 198, 132, 255),
+        (176, 152, 92, 255),
+        (236, 220, 158, 255),
+        outer_color=(142, 110, 68, 255),
+        pattern_id=2,
+    ),
+    AutotileSpec(
+        "terra",
+        "terrain",
+        (132, 92, 58, 255),
+        (96, 64, 38, 255),
+        (156, 114, 76, 255),
+        outer_color=(72, 138, 68, 255),
+        pattern_id=3,
+    ),
+    AutotileSpec(
+        "estrada",
+        "terrain",
+        (164, 132, 92, 255),
+        (118, 88, 56, 255),
+        (192, 164, 124, 255),
+        outer_color=(78, 144, 72, 255),
+        pattern_id=4,
+    ),
+    AutotileSpec(
+        "paredes",
+        "wall",
+        (118, 114, 126, 255),
+        (68, 64, 76, 255),
+        (152, 148, 160, 255),
+        pattern_id=0,
+    ),
+    AutotileSpec(
+        "telhados",
+        "roof",
+        (168, 62, 54, 255),
+        (114, 38, 34, 255),
+        (204, 96, 86, 255),
+        pattern_id=0,
+    ),
+    AutotileSpec(
+        "cercas",
+        "fence",
+        (156, 108, 62, 255),
+        (96, 62, 34, 255),
+        (196, 146, 94, 255),
+        pattern_id=0,
+    ),
+    AutotileSpec(
+        "trilhos",
+        "rail",
+        (124, 82, 48, 255),
+        (96, 104, 116, 255),
+        (188, 196, 208, 255),
+        pattern_id=0,
+    ),
+    AutotileSpec(
+        "arvores",
+        "vegetation",
+        (38, 116, 52, 255),
+        (24, 78, 34, 255),
+        (76, 164, 78, 255),
+        pattern_id=1,
+    ),
+    AutotileSpec(
+        "arbustos",
+        "vegetation",
+        (52, 136, 60, 255),
+        (32, 92, 40, 255),
+        (206, 52, 58, 255),
+        pattern_id=2,
+    ),
+    AutotileSpec(
+        "flores",
+        "vegetation",
+        (74, 158, 74, 255),
+        (48, 116, 52, 255),
+        (242, 208, 64, 255),
+        pattern_id=3,
+    ),
+)
+
+
+def build_autotile_specs(count: int, seed: int = 42) -> list[AutotileSpec]:
+    """Constrói `count` especificações de autotile com alta variedade procedural."""
+    if count < 1:
+        raise ValueError("autotile_count deve ser >= 1")
+
+    rng = random.Random(seed)
+    golden_ratio = 0.6180339887498949
+    kinds_cycle = ("terrain", "terrain", "wall", "roof", "fence", "rail", "vegetation", "terrain")
+    specs: list[AutotileSpec] = []
+
+    for idx in range(count):
+        if idx < len(DEFAULT_AUTOTILE_SPECS):
+            base_spec = DEFAULT_AUTOTILE_SPECS[idx]
+            if seed == 42:
+                specs.append(base_spec)
+            else:
+                hue_delta = rng.uniform(-0.08, 0.08)
+                sat_s = rng.uniform(0.85, 1.15)
+                val_s = rng.uniform(0.85, 1.15)
+                specs.append(
+                    AutotileSpec(
+                        name=base_spec.name,
+                        kind=base_spec.kind,
+                        base_color=_shift_color(base_spec.base_color, hue_delta, sat_s, val_s),
+                        border_color=_shift_color(base_spec.border_color, hue_delta, sat_s, val_s),
+                        detail_color=_shift_color(base_spec.detail_color, hue_delta, sat_s, val_s),
+                        outer_color=(
+                            _shift_color(base_spec.outer_color, hue_delta, sat_s, val_s)
+                            if base_spec.outer_color is not None
+                            else None
+                        ),
+                        pattern_id=base_spec.pattern_id + (seed % 5),
+                    )
+                )
+        else:
+            kind = kinds_cycle[idx % len(kinds_cycle)]
+            hue = ((idx * golden_ratio) + rng.uniform(0.0, 0.25)) % 1.0
+            sat = rng.uniform(0.28, 0.78)
+            val = rng.uniform(0.45, 0.85)
+            base_c = _hsv_to_rgba(hue, sat, val)
+            border_c = _hsv_to_rgba(hue + 0.02, min(1.0, sat * 1.15), max(0.2, val * 0.68))
+            detail_c = _hsv_to_rgba(hue - 0.03, max(0.15, sat * 0.85), min(0.98, val * 1.22))
+            outer_c = (
+                _hsv_to_rgba(hue + 0.14, max(0.18, sat * 0.75), max(0.3, val * 0.8))
+                if kind == "terrain"
+                else None
+            )
+            specs.append(
+                AutotileSpec(
+                    name=f"{kind}_{idx}",
+                    kind=kind,
+                    base_color=base_c,
+                    border_color=border_c,
+                    detail_color=detail_c,
+                    outer_color=outer_c,
+                    pattern_id=idx,
+                )
+            )
+
+    return specs
+
+
+def generate_default_autotile(
+    output_path: Path | None = None,
+    *,
+    autotile_count: int = AUTOTILE_TERRAIN_COUNT,
+    seed: int = 42,
+) -> Path:
+    """Gera a folha dedicada de autotile 32x32 RGBA (12 terrenos verticais por padrão)."""
+    specs = build_autotile_specs(autotile_count, seed=seed)
+
     target = (
         Path(output_path)
         if output_path is not None
@@ -688,45 +1251,83 @@ def generate_default_autotile(output_path: Path | None = None) -> Path:
     )
     target.parent.mkdir(parents=True, exist_ok=True)
 
-    pixels = bytearray(AUTOTILE_WIDTH * AUTOTILE_HEIGHT * 4)
+    buf_w = AUTOTILE_WIDTH
+    buf_h = len(specs) * AUTOTILE_BLOCK_ROWS * TILE_SIZE
+    pixels = bytearray(buf_w * buf_h * 4)
 
-    terrains: list[tuple[Color, Color, Color]] = [
-        # 0: Grama
-        ((66, 148, 70, 255), (44, 108, 48, 255), (102, 188, 96, 255)),
-        # 1: Água
-        ((40, 112, 190, 255), (156, 210, 244, 255), (84, 160, 228, 255)),
-        # 2: Areia
-        ((218, 198, 132, 255), (176, 152, 92, 255), (236, 220, 158, 255)),
-        # 3: Terra
-        ((132, 92, 58, 255), (96, 64, 38, 255), (156, 114, 76, 255)),
-        # 4: Estradas
-        ((164, 132, 92, 255), (118, 88, 56, 255), (192, 164, 124, 255)),
-        # 5: Paredes
-        ((118, 114, 126, 255), (68, 64, 76, 255), (152, 148, 160, 255)),
-        # 6: Telhados
-        ((168, 62, 54, 255), (114, 38, 34, 255), (204, 96, 86, 255)),
-        # 7: Árvores (copa conectável)
-        ((38, 116, 52, 255), (24, 78, 34, 255), (76, 164, 78, 255)),
-        # 8: Arbustos
-        ((52, 136, 60, 255), (32, 92, 40, 255), (206, 52, 58, 255)),
-        # 9: Flores
-        ((74, 158, 74, 255), (48, 116, 52, 255), (242, 208, 64, 255)),
-    ]
-
-    for terrain_idx, (base_c, border_c, detail_c) in enumerate(terrains):
+    for terrain_idx, spec in enumerate(specs):
         for mask in VARIANT_TO_MASK.values():
             col, row = get_autotile_cell_coords(terrain_idx, mask)
-            _draw_autotile_variant(pixels, col, row, mask, base_c, border_c, detail_c)
+            _draw_autotile_by_spec(pixels, col, row, mask, spec, buf_w=buf_w, buf_h=buf_h)
 
-    target.write_bytes(_make_png(AUTOTILE_WIDTH, AUTOTILE_HEIGHT, pixels))
+    target.write_bytes(_make_png(buf_w, buf_h, pixels))
     return target
 
 
-if __name__ == "__main__":
-    ts_path = generate_default_tileset()
-    at_path = generate_default_autotile()
-    print(f"Tileset gerado: {ts_path} ({WIDTH}x{HEIGHT}px, {COLS}x{ROWS} tiles de {TILE_SIZE}px)")
-    print(
-        f"Autotile gerado: {at_path} ({AUTOTILE_WIDTH}x{AUTOTILE_HEIGHT}px, "
-        f"{AUTOTILE_COLS}x{AUTOTILE_TERRAIN_COUNT * AUTOTILE_BLOCK_ROWS} tiles de {TILE_SIZE}px)"
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Processa argumentos de linha de comando do gerador de tileset e autotile."""
+    parser = argparse.ArgumentParser(
+        description="Gera tileset_padrao.png e autotile_padrao.png em 32x32 RGBA."
     )
+    parser.add_argument(
+        "--tiles",
+        type=int,
+        default=COLS * ROWS,
+        help="Quantidade de tiles fixos em tileset_padrao.png (padrão: 32).",
+    )
+    parser.add_argument(
+        "--autotiles",
+        type=int,
+        default=AUTOTILE_TERRAIN_COUNT,
+        help=f"Quantidade de blocos verticais em autotile_padrao.png (padrão: {AUTOTILE_TERRAIN_COUNT}).",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Semente determinística para geração procedural (padrão: 42).",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("assets") / "tilesets",
+        help="Diretório de saída dos PNGs gerados (padrão: assets/tilesets).",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Ponto de entrada CLI do gerador."""
+    args = parse_args(argv)
+    out_dir = Path(args.output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    ts_path = generate_default_tileset(
+        out_dir / "tileset_padrao.png",
+        tile_count=args.tiles,
+        seed=args.seed,
+    )
+    at_path = generate_default_autotile(
+        out_dir / "autotile_padrao.png",
+        autotile_count=args.autotiles,
+        seed=args.seed,
+    )
+
+    ts_rows = math.ceil(args.tiles / COLS)
+    ts_w = COLS * TILE_SIZE
+    ts_h = ts_rows * TILE_SIZE
+    at_w = AUTOTILE_WIDTH
+    at_h = args.autotiles * AUTOTILE_BLOCK_ROWS * TILE_SIZE
+
+    print(
+        f"Tileset gerado: {ts_path} ({ts_w}x{ts_h}px, {args.tiles} tiles em grade {COLS}x{ts_rows})"
+    )
+    print(
+        f"Autotile gerado: {at_path} ({at_w}x{at_h}px, "
+        f"{args.autotiles} blocos verticais de {AUTOTILE_COLS}x{AUTOTILE_BLOCK_ROWS} tiles)"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

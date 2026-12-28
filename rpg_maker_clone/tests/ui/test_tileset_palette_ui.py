@@ -128,10 +128,14 @@ def test_autotile_palette_integrated_paint_drag_rect_rgba_and_sync(
     assert window.collision_palette.isVisible() is False
     assert window.tileset_palette.isVisible() is True
 
-    # Verifica transparência RGBA preservada na variante isolada
+    # Terreno base (grama) possui transição suave sem borda transparente
     iso_pm = window.canvas.tileset_cache.get_tile_pixmap(make_autotile_id(0, 0))
     assert iso_pm is not None
-    assert iso_pm.toImage().pixelColor(0, 0).alpha() == 0
+    assert iso_pm.toImage().pixelColor(0, 0).alpha() == 255
+    # Elemento de sobreposição (árvores, índice 9) preserva transparência RGBA real
+    overlay_pm = window.canvas.tileset_cache.get_tile_pixmap(make_autotile_id(9, 0))
+    assert overlay_pm is not None
+    assert overlay_pm.toImage().pixelColor(0, 0).alpha() == 0
 
     ts = window.canvas.tile_size
     palette_cols = window.tileset_palette.display_cols

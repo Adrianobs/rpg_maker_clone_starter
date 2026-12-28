@@ -42,8 +42,11 @@ def test_runtime_tileset_carrega_png_e_renderiza_camadas(tmp_path: Path) -> None
         assert tileset.autotile_is_fallback is False
         auto_surf = tileset.get_tile_surface(make_autotile_id(0, 0))
         assert auto_surf.get_size() == (32, 32)
-        # Borda externa da variante isolada deve preservar transparência alfa RGBA
-        assert auto_surf.get_at((0, 0)).a == 0
+        # Terreno base (grama) possui borda complementar sem alpha == 0
+        assert auto_surf.get_at((0, 0)).a == 255
+        # Elemento de sobreposição (árvores, índice 9) preserva transparência RGBA real
+        overlay_surf = tileset.get_tile_surface(make_autotile_id(9, 0))
+        assert overlay_surf.get_at((0, 0)).a == 0
 
         target = pygame.Surface((128, 128), pygame.SRCALPHA)
         renderer = LayeredRenderer()

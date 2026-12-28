@@ -135,3 +135,12 @@ Registro de próximas mudanças planejadas em formato flexível (intenção e es
 - **Tipo / Capacidades:** `MODIFIED` em `editor_interface` + `core_dados` + `assets/`
 - **Paleta unificada (Autotiles primeiro, Fixos depois):** Unificar a seleção de autotiles e tiles comuns em uma única paleta contínua: exibir primeiro **1 ícone representante por terreno de autotile** (sem listar os 16 blocos internos repetidos do bitmask) e, logo abaixo, os tiles fixos.
 - **Reorganização do gerador Python (`scripts/generate_default_tileset.py`):** Concentrar na folha de autotile os terrenos e vegetações que se beneficiam de conexão/variação (grama, água, areia, terra, estradas, paredes, telhados, árvores, arbustos, flores), deixando nos tiles fixos apenas objetos únicos (portas, baús, janelas, móveis, chaminés e decorações pontuais), tudo em PNG RGBA com transparência real.
+
+---
+
+## 18. 024-gerador-tiles-transicao-e-cli (Concluído)
+- **Tipo / Capacidades:** `MODIFIED` em `core_dados` (`scripts/generate_default_tileset.py` + `assets/tilesets/`)
+- **Transição estilo RPG Maker nos autotiles de terreno:** Substituir a transparência nas bordas externas dos autotiles de terreno base por transição suave/orgânica universal com textura complementar (mantendo transparência RGBA real apenas em objetos únicos e elementos de sobreposição como copas de árvores, cercas, trilhos e telhados).
+- **Novos autotiles estruturais:** Garantir na folha `autotile_padrao.png` (32×32) autotiles para pisos (grama, terra, pedra/estrada, água, areia, etc.), paredes, telhados, cercas, trilhos de trem e variações de cenário/vegetação.
+- **CLI configurável e alta variedade procedural:** Adicionar `argparse` (`--tiles`, `--autotiles`, `--seed`, `--output-dir`) suportando de volumes pequenos (ex.: `10`, `15`) até grandes (ex.: `400`), com geração procedural/paramétrica de alta variedade visual sem blocos idênticos repetidos.
+- **Testes unitários:** Expandir `tests/unit/test_tileset_generator.py` cobrindo CLI com múltiplos tamanhos, dimensões 32×32 RGBA, presença das categorias estruturais, ausência de borda totalmente transparente nos terrenos base e variedade de pixels/hashes.
