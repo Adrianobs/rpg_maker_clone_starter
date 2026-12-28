@@ -48,15 +48,26 @@ O sistema MUST fornecer uma função em `core/map_data.py` para redimensionar um
 - **THEN** o sistema levanta `ValueError` sem retornar um mapa inválido
 
 ### Requirement: Camada dedicada de colisão no mapa
-O sistema MUST suportar a propriedade opcional `colisao` no contrato de mapa (`schemas/map.schema.json`) como matriz 2D `altura x largura` de inteiros `0` (passável) e `1` (bloqueado), mantendo compatibilidade retroativa com mapas antigos sem o campo.
+O sistema MUST suportar a propriedade opcional `colisao` no contrato de mapa (`schemas/map.schema.json`) como matriz 2D `altura x largura` de inteiros `0..127` representando colisão direcional por bitmask e níveis de camada/bloqueio (`LVL 0`, `LVL 1`, `LVL BLK`), mantendo compatibilidade retroativa com mapas antigos que utilizem apenas `0` (passável), `1` (bloqueado total) ou não possuam o campo.
 
 #### Scenario: Criação de mapa com matriz de colisão inicial
 - **WHEN** um novo mapa é criado em `core/map_data.py`
 - **THEN** o mapa contém a matriz `colisao` de dimensões `altura x largura` preenchida com `0` e passa na validação de `schemas/map.schema.json`
 
-#### Scenario: Redimensionamento preserva a matriz de colisão
-- **WHEN** um mapa com células bloqueadas em `colisao` é redimensionado para dimensões maiores ou menores via `resize_map`
-- **THEN** as células na região comum são preservadas, novas células recebem `0` ao expandir, excedentes são recortados ao reduzir e o mapa permanece válido no schema
+#### Scenario: Compatibilidade retroativa com valores 0 e 1
+- **WHEN** um mapa legado contendo apenas `0` e `1` em `colisao` é validado e decodificado por `core/collision.py`
+- **THEN** o mapa é aceito por `schemas/map.schema.json`, `0` é interpretado como livre nas 4 direções e `1` como bloqueio total
+
+#### Scenario: Persistência e redimensionamento com códigos direcionais
+- **WHEN** um mapa contendo códigos direcionais (`16..31`) e níveis (`LVL 1`, `LVL BLK`) em `colisao` é redimensionado via `resize_map`
+- **THEN** as células na região comum preservam seus códigos exatos, novas células recebem `0` ao expandir, excedentes são recortados ao reduzir e o mapa permanece válido no schema
+
+### Requirement: Codificação e decodificação de colisão direcional
+O sistema MUST fornecer em `core/collision.py` constantes e funções puras para codificar, decodificar e consultar bloqueios direcionais (`cima`, `baixo`, `esquerda`, `direita`) e níveis (`LVL 0`, `LVL 1`, `LVL BLK`).
+
+#### Scenario: Consultar bloqueio em direção específica
+- **WHEN** uma célula possui o código `FLAG_DIRECTIONAL | BLOCK_UP`
+- **THEN** `is_direction_blocked` retorna `True` para `cima` e `False` para `baixo`, `esquerda` e `direita`
 
 ### Requirement: Metadados de tileset e autotile por mapa
 O sistema MUST permitir associar opcionalmente `tileset_path`, `autotile_id`, `autotile_path` e `parent_id` a cada mapa em `schemas/map.schema.json` e `core/map_data.py`, mantendo compatibilidade retroativa com mapas antigos que contenham apenas `tileset_id`.

@@ -5,6 +5,12 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
+from core.collision import (
+    is_direction_blocked,
+    is_directional,
+    is_full_block,
+    normalize_collision_code,
+)
 from runtime.movement import MovementState, normalize_vector
 
 
@@ -57,7 +63,10 @@ def combine_obstacles(
 
 
 def collision_matrix_to_obstacles(map_data: dict[str, object]) -> list[AABB]:
-    """Converte a matriz opcional `map_data['colisao']` em caixas AABB bloqueantes."""
+    """Converte a matriz opcional `map_data['colisao']` em caixas AABB bloqueantes.
+
+    Células com bloqueio total (legado ``1`` ou ``LVL_BLK``) viram AABBs sólidas.
+    """
     matrix = map_data.get("colisao")
     if not isinstance(matrix, list):
         return []
@@ -67,7 +76,8 @@ def collision_matrix_to_obstacles(map_data: dict[str, object]) -> list[AABB]:
         if not isinstance(row, list):
             continue
         for x, cell in enumerate(row):
-            if cell == 1:
+            code = normalize_collision_code(cell)
+            if is_full_block(code):
                 obstacles.append(
                     AABB(
                         x=x * tile_size,
@@ -77,6 +87,146 @@ def collision_matrix_to_obstacles(map_data: dict[str, object]) -> list[AABB]:
                     )
                 )
     return obstacles
+
+
+def _cell_code_at(map_data: dict[str, object], col: int, row: int) -> int:
+    """Retorna o código normalizado de `map_data['colisao']` na célula `(col, row)`."""
+    matrix = map_data.get("colisao")
+    if not isinstance(matrix, list) or not (0 <= row < len(matrix)):
+        return 0
+    row_data = matrix[row]
+    if not isinstance(row_data, list) or not (0 <= col < len(row_data)):
+        return 0
+    return normalize_collision_code(row_data[col])
+
+
+def is_directional_move_blocked(
+    map_data: dict[str, object],
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    dx: float,
+    dy: float,
+) -> bool:
+    """Verifica se o deslocamento `(dx, dy)` é bloqueado por máscaras direcionais de `colisao`."""
+    matrix = map_data.get("colisao")
+    if not isinstance(matrix, list):
+        return False
+    tile_size = float(map_data.get("tamanho_tile", 32))  # type: ignore[arg-type]
+    if tile_size <= 0:
+        return False
+
+    new_x = x + dx
+    new_y = y + dy
+
+    start_col = int(x // tile_size)
+    end_col = int((x + width - 1e-6) // tile_size)
+    start_row = int(y // tile_size)
+    end_row = int((y + height - 1e-6) // tile_size)
+
+    new_start_col = int(new_x // tile_size)
+    new_end_col = int((new_x + width - 1e-6) // tile_size)
+    new_start_row = int(new_y // tile_size)
+    new_end_row = int((new_y + height - 1e-6) // tile_size)
+
+    # Verificar saída das células atuais e entrada nas novas células
+    if dx > 0:
+        if any(
+            is_directional(c := _cell_code_at(map_data, end_col, r))
+            and is_direction_blocked(c, "direita")
+            for r in range(start_row, end_row + 1)
+        ):
+            return True
+        if new_end_col > end_col and any(
+            is_directional(c := _cell_code_at(map_data, new_end_col, r))
+            and is_direction_blocked(c, "esquerda")
+            for r in range(new_start_row, new_end_row + 1)
+        ):
+            return True
+    elif dx < 0:
+        if any(
+            is_directional(c := _cell_code_at(map_data, start_col, r))
+            and is_direction_blocked(c, "esquerda")
+            for r in range(start_row, end_row + 1)
+        ):
+            return True
+        if new_start_col < start_col and any(
+            is_directional(c := _cell_code_at(map_data, new_start_col, r))
+            and is_direction_blocked(c, "direita")
+            for r in range(new_start_row, new_end_row + 1)
+        ):
+            return True
+
+    if dy > 0:
+        if any(
+            is_directional(c := _cell_code_at(map_data, col, end_row))
+            and is_direction_blocked(c, "baixo")
+            for col in range(start_col, end_col + 1)
+        ):
+            return True
+        if new_end_row > end_row and any(
+            is_directional(c := _cell_code_at(map_data, col, new_end_row))
+            and is_direction_blocked(c, "cima")
+            for col in range(new_start_col, new_end_col + 1)
+        ):
+            return True
+    elif dy < 0:
+        if any(
+            is_directional(c := _cell_code_at(map_data, col, start_row))
+            and is_direction_blocked(c, "cima")
+            for col in range(start_col, end_col + 1)
+        ):
+            return True
+        if new_start_row < start_row and any(
+            is_directional(c := _cell_code_at(map_data, col, new_start_row))
+            and is_direction_blocked(c, "baixo")
+            for col in range(new_start_col, new_end_col + 1)
+        ):
+            return True
+
+    return False
+
+
+def move_with_map_collision(
+    state: MovementState,
+    width: float,
+    height: float,
+    dir_x: float,
+    dir_y: float,
+    speed: float,
+    dt: float,
+    map_data: dict[str, object],
+    extra_obstacles: Sequence[AABB] = (),
+) -> tuple[float, float]:
+    """Move o jogador respeitando bloqueios totais (`AABB`) e máscaras direcionais do mapa."""
+    if dt <= 0.0 or speed <= 0.0:
+        state.vx = 0.0
+        state.vy = 0.0
+        return (0.0, 0.0)
+
+    nx, ny = normalize_vector(dir_x, dir_y)
+    state.vx = nx * speed
+    state.vy = ny * speed
+    desired_dx = state.vx * dt
+    desired_dy = state.vy * dt
+
+    if desired_dx != 0.0 and is_directional_move_blocked(
+        map_data, state.x, state.y, width, height, desired_dx, 0.0
+    ):
+        desired_dx = 0.0
+        state.vx = 0.0
+    if desired_dy != 0.0 and is_directional_move_blocked(
+        map_data, state.x, state.y, width, height, 0.0, desired_dy
+    ):
+        desired_dy = 0.0
+        state.vy = 0.0
+
+    obstacles = combine_obstacles(
+        blocking_events=extra_obstacles,
+        collision_matrix_obstacles=collision_matrix_to_obstacles(map_data),
+    )
+    return resolve_movement(state, width, height, desired_dx, desired_dy, obstacles)
 
 
 def _resolve_axis_x(

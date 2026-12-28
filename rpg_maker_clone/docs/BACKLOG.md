@@ -81,7 +81,7 @@ Registro de próximas mudanças planejadas em formato flexível (intenção e es
 
 ---
 
-## 11. 017-paleta-colisao-direcional
+## 11. 017-paleta-colisao-direcional (Concluído)
 - **Tipo / Capacidades:** `MODIFIED` em `editor_interface` + `runtime_navegacao` + `core_dados`
 - **Paleta dedicada no modo Editar Colisão:** Ao ativar o modo `Editar Colisão`, substituir os tiles da barra lateral esquerda por ícones/tiles dedicados representando todas as possibilidades de movimentação e passagem (livre, bloqueio total, passagem unidirecional/bidirecional nas 4 direções combinadas — cima, baixo, esquerda, direita — e níveis de camada/bloqueio como `LVL 0`, `LVL 1`, `LVL BLK`), seguindo o padrão visual de setas e pontos.
 
@@ -90,4 +90,6 @@ Registro de próximas mudanças planejadas em formato flexível (intenção e es
 ## 12. 018-padrao-64x64-autotile-infinito-e-assets
 - **Tipo / Capacidades:** `MODIFIED` em `core_dados` + `editor_interface` + `runtime_navegacao` + `schemas/` + `assets/`
 - **Padronização para 64×64:** Adaptar o projeto inteiro (`tamanho_tile_padrao`, criação de mapas, canvas do editor, paleta de tileset, minimapa, runtime e script gerador de assets) para operar com tiles de **64×64 pixels** como padrão.
-- **Folha de autotile infinita na vertical:** Separar os autotiles dos tiles comuns em uma **folha de autotile própria**, seguindo a mesma lógica do tileset (largura fixa e altura dinâmica/infinita na vertical). *(Nota: trecho final da mensagem original foi cortado aqui; revise/complemente se houver detalhes adicionais.)*
+- **Folha de autotile infinita na vertical e correção da lógica:** Separar os autotiles dos tiles comuns em uma **folha de autotile própria**, seguindo a mesma lógica do tileset (largura horizontal fixa e altura dinâmica/infinita na vertical para empilhar quantos conjuntos de terreno quiser). Corrigir a lógica de autotile no editor/runtime para aplicar bitmask/bordas apenas dentro do bloco do mesmo terreno selecionado (sem puxar tiles vizinhos de outros tipos ao desenhar linhas ou retângulos).
+- **PNG RGBA com transparência real:** Garantir que todos os tilesets e folhas de autotile com elementos de sobreposição (árvores, arbustos, montanhas, cercas, telhados, decorações) sejam salvos em PNG com canal alfa (transparência real) e renderizados respeitando a transparência tanto no editor quanto no runtime.
+- **Gerador de tilesets e autotiles 64×64 detalhado:** Atualizar o script gerador para produzir assets de teste mais detalhados em 64×64 (com sombreamento, textura, bordas orgânicas e transparência RGBA), gerando ao menos um tileset temático (pisos variados, muros, telhados, árvores, montanhas e decorações com fundo transparente) e uma folha de autotile dedicada (blocos completos de grama, água com borda orgânica, estrada de terra e parede/telhado).

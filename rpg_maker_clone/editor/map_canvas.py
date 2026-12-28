@@ -21,6 +21,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QScrollArea, QWidget
 
 from core.autotile import apply_autotile_brush
+from core.collision import COLLISION_BLOCK_ALL, normalize_collision_code
 from core.drawing_tools import (
     EMPTY_TILE,
     CellChange,
@@ -40,6 +41,7 @@ from core.drawing_tools import (
 )
 from core.map_data import DEFAULT_LAYER_SPECS
 from core.tileset import DEFAULT_TILESET_ID, resolve_tileset_path
+from editor.collision_palette import paint_collision_overlay
 from editor.event_inspector import default_event
 from editor.tileset_palette import QtTilesetCache
 
@@ -144,6 +146,7 @@ class MapCanvas(QWidget):
         self.history = UndoRedoStack()
         self.event_mode = False
         self.collision_mode = False
+        self.active_collision_code = COLLISION_BLOCK_ALL
         self.show_grid = True
         self.autotile_enabled = False
         self.zoom = 1.0
@@ -570,6 +573,10 @@ class MapCanvas(QWidget):
         self.collision_mode_changed.emit(self.collision_mode)
         self.update()
 
+    def set_active_collision_code(self, code: int) -> None:
+        """Define o código de colisão direcional/nível usado ao pintar no modo Colisão."""
+        self.active_collision_code = normalize_collision_code(code)
+
     def _ensure_collision_matrix(self) -> list[list[int]]:
         """Garante que `map_data['colisao']` exista com dimensões `altura x largura`."""
         width = max(0, int(self.map_data.get("largura", 0)))
@@ -587,7 +594,7 @@ class MapCanvas(QWidget):
                     if not isinstance(old_row, list):
                         continue
                     for x in range(min(width, len(old_row))):
-                        normalized[y][x] = 1 if old_row[x] else 0
+                        normalized[y][x] = normalize_collision_code(old_row[x])
             self.map_data["colisao"] = normalized
             return normalized
         return matrix
@@ -916,7 +923,9 @@ class MapCanvas(QWidget):
                 self._is_painting_pencil = True
                 self._last_drag_cell = cell
                 self._collision_stroke_map.clear()
-                if self._record_collision_change(self._set_collision_cell(gx, gy, 1)):
+                if self._record_collision_change(
+                    self._set_collision_cell(gx, gy, self.active_collision_code)
+                ):
                     self.map_changed.emit()
             elif self.tool == "eraser":
                 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
@@ -1039,7 +1048,9 @@ class MapCanvas(QWidget):
                     self._last_drag_cell = self._hover_cell
                     changed_any = False
                     for cx, cy in line_cells:
-                        if self._record_collision_change(self._set_collision_cell(cx, cy, 1)):
+                        if self._record_collision_change(
+                            self._set_collision_cell(cx, cy, self.active_collision_code)
+                        ):
                             changed_any = True
                     if changed_any:
                         self.map_changed.emit()
@@ -1209,7 +1220,7 @@ class MapCanvas(QWidget):
                 self._preview_points.clear()
                 self.preview_changed.emit([])
                 if end_cell is not None:
-                    target_val = 0 if is_eraser_rect else 1
+                    target_val = 0 if is_eraser_rect else self.active_collision_code
                     col_changes = self._apply_collision_rect(
                         start_cell[0],
                         start_cell[1],
@@ -1539,13 +1550,14 @@ class MapCanvas(QWidget):
 
         if self.collision_mode:
             matrix = self.map_data.get("colisao", [])
-            overlay = QColor(220, 40, 40, 120)
-            border = QColor(255, 90, 90, 200)
-            painter.setPen(QPen(border, 1))
             for cy, row in enumerate(matrix):
                 if not isinstance(row, list):
                     continue
                 for cx, cell_val in enumerate(row):
-                    if cell_val == 1:
-                        painter.fillRect(cx * ts, cy * ts, ts, ts, overlay)
-                        painter.drawRect(cx * ts, cy * ts, ts, ts)
+                    code = normalize_collision_code(cell_val)
+                    if code != 0:
+                        paint_collision_overlay(
+                            painter,
+                            QRectF(cx * ts, cy * ts, ts, ts),
+                            code,
+                        )

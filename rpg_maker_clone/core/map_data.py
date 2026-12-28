@@ -148,7 +148,13 @@ def resize_map(
             if not isinstance(linha_antiga, list):
                 continue
             for x in range(min(len(linha_antiga), nova_largura)):
-                nova_colisao[y][x] = 1 if linha_antiga[x] else 0
+                val = linha_antiga[x]
+                if isinstance(val, bool):
+                    nova_colisao[y][x] = 1 if val else 0
+                elif isinstance(val, int) and 0 <= val <= 127:
+                    nova_colisao[y][x] = val
+                else:
+                    nova_colisao[y][x] = 0
         resized["colisao"] = nova_colisao
 
     if "eventos" in resized and isinstance(resized["eventos"], list):

@@ -196,11 +196,15 @@ O sistema MUST desenhar os tiles das 5 camadas no canvas do editor usando os rec
 - **THEN** o canvas exibe o recorte real correspondente àquele `tile_id` na célula pintada
 
 ### Requirement: Modo de edição visual de colisão no editor
-O sistema MUST oferecer uma ação/modo **Editar Colisão** (mutuamente exclusiva na barra de ferramentas com **Modo Eventos**) no `editor/` que exibe um overlay semitransparente sobre células bloqueadas, permite pintar/apagar a matriz `colisao` com `lápis`, `borracha`, `Shift + borracha` (retangular) e `retângulo` sem alterar as 5 camadas visuais de tiles, e suporta desfazer/refazer no histórico.
+O sistema MUST oferecer uma ação/modo **Editar Colisão** (mutuamente exclusiva com **Modo Eventos**) que substitui a paleta de tileset na barra lateral esquerda por uma **paleta dedicada de colisão direcional** gerada programaticamente (`QPainter`/`QPixmap`), exibindo ícones para livre, bloqueio total, combinações nas 4 direções e níveis (`LVL 0`, `LVL 1`, `LVL BLK`). Ao desativar o modo, o editor MUST restaurar automaticamente a paleta de tileset do mapa ativo. O `MapCanvas` MUST renderizar o overlay visual direcional/nível correspondente sobre as células editadas.
 
-#### Scenario: Pintar e apagar colisão sem alterar tiles
-- **WHEN** o usuário ativa **Editar Colisão** e usa `lápis`, `borracha` ou `retângulo` sobre células do canvas
-- **THEN** apenas `map_data["colisao"]` é atualizado com `1` ou `0`, enquanto `map_data["camadas"]` permanece inalterado
+#### Scenario: Alternar paleta ao entrar e sair do modo Editar Colisão
+- **WHEN** o usuário ativa **Editar Colisão** na toolbar de `EditorMainWindow`
+- **THEN** a paleta na barra lateral esquerda passa a exibir os ícones direcionais e de níveis de colisão; ao desativar o modo, a paleta de tileset do mapa ativo é restaurada automaticamente
+
+#### Scenario: Selecionar e pintar tile direcional no canvas
+- **WHEN** o usuário está em **Editar Colisão**, seleciona um ícone direcional na paleta e clica em uma célula do canvas
+- **THEN** apenas `map_data["colisao"]` recebe o código direcional selecionado, `map_data["camadas"]` permanece inalterado e o overlay do canvas exibe a representação direcional correspondente
 
 ### Requirement: Conta-gotas (Eyedropper) no canvas
 O sistema MUST permitir copiar o tile sob o cursor no canvas usando clique com o botão direito ou `Alt + clique` esquerdo, selecionando automaticamente esse `tile_id` no pincel/paleta, com fallback para a primeira camada visível não vazia.

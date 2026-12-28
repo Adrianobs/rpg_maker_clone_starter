@@ -17,23 +17,15 @@ O sistema MUST movimentar o jogador em 8 direções usando coordenadas em ponto 
 - **THEN** a distância euclidiana percorrida no movimento diagonal coincide com a distância do movimento ortogonal (dentro de tolerância numérica de ponto flutuante)
 
 ### Requirement: Colisão contínua por caixa delimitadora
-O sistema MUST detectar e bloquear movimento por caixa delimitadora (`AABB`) contra células marcadas como bloqueadas (`1`) na matriz `colisao` do mapa (quando presente), além de tiles sólidos e eventos bloqueantes, sem exibir overlay de colisão durante o jogo.
+O sistema MUST detectar e bloquear movimento por caixa delimitadora (`AABB`) contra células marcadas como bloqueadas (`1` ou `LVL BLK`), além de respeitar máscaras direcionais de `colisao` permitindo entrada/saída apenas nas direções liberadas, sem exibir overlay de colisão durante o jogo.
 
-#### Scenario: Bloqueio por célula marcada em colisao
+#### Scenario: Bloqueio apenas na direção proibida
+- **WHEN** o jogador se move em direção a uma célula que bloqueia apenas a entrada/passagem em uma direção específica
+- **THEN** o movimento é bloqueado na direção proibida e permitido na direção liberada
+
+#### Scenario: Compatibilidade com bloqueio total legado
 - **WHEN** o jogador se move em direção a uma célula marcada com `1` em `map_data["colisao"]`
-- **THEN** a posição final do jogador para no limite da caixa delimitadora da célula, sem atravessá-la
-
-#### Scenario: Liberação por célula passável em colisao
-- **WHEN** o jogador se move sobre uma célula marcada com `0` em `map_data["colisao"]`
-- **THEN** o movimento prossegue livremente sem bloqueio
-
-#### Scenario: Bloqueio por tile sólido
-- **WHEN** o jogador se move em direção a um tile sólido com velocidade suficiente para alcançá-lo
-- **THEN** a posição final do jogador para no limite da caixa delimitadora do tile, sem invadir a área sólida
-
-#### Scenario: Bloqueio por evento bloqueante
-- **WHEN** o jogador se move em direção a um evento marcado como bloqueante
-- **THEN** a posição final do jogador para no limite da caixa delimitadora do evento
+- **THEN** o movimento é bloqueado em todas as direções, preservando o comportamento legado
 
 ### Requirement: Ordenação vertical das 5 camadas
 O sistema MUST renderizar as 5 camadas respeitando a ordem: `abaixo_jogador` antes do jogador, `mesma_altura` na mesma etapa do jogador/eventos e `acima_jogador` depois do jogador.

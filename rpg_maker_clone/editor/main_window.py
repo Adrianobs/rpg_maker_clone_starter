@@ -41,6 +41,7 @@ from core.project_data import (
 from core.tileset import resolve_tileset_path
 from core.variables import VariableStore
 from editor.collapsible_section import CollapsibleSection
+from editor.collision_palette import CollisionPalette
 from editor.event_inspector import EventInspector
 from editor.icons import create_icon
 from editor.layer_panel import LayerPanel
@@ -148,7 +149,14 @@ class EditorMainWindow(QMainWindow):
         self.canvas.tile_picked.connect(self.tileset_palette.select_tile)
         self.canvas.set_tileset_path(tileset_path)
         self.canvas.set_active_tile_id(self.tileset_palette.selected_tile_id)
+        self.collision_palette = CollisionPalette(parent=self.palette_panel)
+        self.collision_palette.collision_code_selected.connect(
+            self.canvas.set_active_collision_code
+        )
+        self.collision_palette.setVisible(self.canvas.collision_mode)
+        self.tileset_palette.setVisible(not self.canvas.collision_mode)
         palette_layout.addWidget(self.tileset_palette)
+        palette_layout.addWidget(self.collision_palette)
         self.palette_panel.setMinimumWidth(180)
 
         # Árvore de Mapas (barra lateral esquerda)
@@ -619,6 +627,12 @@ class EditorMainWindow(QMainWindow):
         if hasattr(self, "collision_mode_action"):
             with QSignalBlocker(self.collision_mode_action):
                 self.collision_mode_action.setChecked(enabled)
+        if hasattr(self, "tileset_palette") and hasattr(self, "collision_palette"):
+            self.tileset_palette.setVisible(not enabled)
+            self.collision_palette.setVisible(enabled)
+            if not enabled:
+                tileset_path = resolve_tileset_path(self.canvas.map_data.get("tileset_id"))
+                self.tileset_palette.load_tileset(tileset_path, tile_size=self.canvas.tile_size)
         self._update_inspector()
 
     def load_tileset_file(self, tileset_path: Path | str) -> bool:
