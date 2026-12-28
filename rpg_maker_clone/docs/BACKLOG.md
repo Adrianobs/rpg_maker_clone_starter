@@ -53,3 +53,41 @@ Registro de próximas mudanças planejadas em formato flexível (intenção e es
 - **Tipo / Capacidades:** `MODIFIED` em `editor_interface` / `ferramentas_desenho`
 - **Borracha contínua por arraste:** Ao usar a ferramenta borracha, permitir pressionar o botão esquerdo do mouse e arrastar sobre o canvas para apagar tiles continuamente (não apenas por clique individual), ignorando células repetidas e agrupando todo o traço em uma única operação no histórico de undo/redo (seguindo o mesmo padrão do pincel).
 - **Apagar em retângulo com Shift:** Ao segurar `Shift` enquanto usa a borracha, permitir arrastar para selecionar uma área retangular (com preview/contorno dinâmico durante o arraste) e apagar todos os tiles da camada ativa dentro desse retângulo ao soltar o botão esquerdo, também como uma única operação no histórico de undo/redo.
+
+---
+
+## 8. 014-redesign-interface-barra-unica (Concluído)
+- **Tipo / Capacidades:** `MODIFIED` em `editor_interface`
+- **Toolbar com ícones:** Substituir os botões de texto longo das ferramentas de edição (pincel, borracha, balde, retângulo, círculo, triângulo, polígono, seleção, desfazer/refazer, etc.) por uma barra superior com ícones limpos e tooltips descritivos.
+- **Remoção da barra lateral direita:** Consolidar todos os elementos que hoje ficam na barra direita (Camadas, Minimap, Inspetor de Propriedades) dentro da **barra lateral esquerda**.
+- **Divisórias redimensionáveis e minimizáveis:** Usar splitters/seções colapsáveis na barra esquerda para permitir redimensionar a altura entre os painéis (Paleta de Tileset, Árvore de Mapas, Camadas, Minimap, Inspetor) e minimizar/expandir cada seção individualmente.
+- **Inspetor de eventos contextual:** As propriedades do evento (ID, sprite, posição, direção, rota de movimento, páginas condicionais) só devem ficar visíveis quando um evento estiver selecionado. Ao trocar de camada ou clicar em um tile vazio, o inspetor de evento deve ser ocultado automaticamente.
+
+---
+
+## 9. 015-arvore-de-mapas-e-tilesets-tematicos
+- **Tipo / Capacidades:** `ADDED` / `MODIFIED` em `core_dados` + `editor_interface` + `schemas/`
+- **Árvore hierárquica de mapas:** Adicionar uma visão em árvore (macro e micro regiões, permitindo mapas "dentro" de outros mapas) na barra lateral esquerda, logo abaixo da paleta de tiles, com divisória redimensionável e opção de minimizar ambos.
+- **Menu de contexto nos mapas (botão direito):** Ao clicar com o botão direito em um mapa na árvore, exibir menu com opções para configurar o mapa — incluindo **tamanho (largura/altura)**, **qual tileset será utilizado** e **qual folha de autotile será associada** (em vez de um botão global na toolbar).
+- **Tilesets temáticos por imagem PNG:** Cada mapa passa a referenciar imagens PNG próprias/temáticas (ex.: floresta, castelo, caverna), evitando um único arquivo de tileset gigante para o jogo inteiro.
+
+---
+
+## 10. 016-ux-eventos-context-menu
+- **Tipo / Capacidades:** `MODIFIED` em `editor_interface`
+- **Criação explícita de eventos:** Na camada de eventos, um evento só deve ser criado ao dar **duplo clique** em uma célula vazia ou ao clicar com o **botão direito** na célula vazia e escolher *"Novo Evento"*. Cliques simples não criam eventos.
+- **Deleção e atalhos:** Permitir deletar o evento selecionado pressionando a tecla `Delete` ou clicando com o botão direito → *"Deletar"*.
+- **Menu de contexto em evento existente:** Ao clicar com o botão direito sobre um evento já criado, exibir opções úteis como *"Editar"*, *"Copiar"*, *"Duplicar"* e *"Deletar"* (além de *"Colar"* em células vazias).
+
+---
+
+## 11. 017-paleta-colisao-direcional
+- **Tipo / Capacidades:** `MODIFIED` em `editor_interface` + `runtime_navegacao` + `core_dados`
+- **Paleta dedicada no modo Editar Colisão:** Ao ativar o modo `Editar Colisão`, substituir os tiles da barra lateral esquerda por ícones/tiles dedicados representando todas as possibilidades de movimentação e passagem (livre, bloqueio total, passagem unidirecional/bidirecional nas 4 direções combinadas — cima, baixo, esquerda, direita — e níveis de camada/bloqueio como `LVL 0`, `LVL 1`, `LVL BLK`), seguindo o padrão visual de setas e pontos.
+
+---
+
+## 12. 018-padrao-64x64-autotile-infinito-e-assets
+- **Tipo / Capacidades:** `MODIFIED` em `core_dados` + `editor_interface` + `runtime_navegacao` + `schemas/` + `assets/`
+- **Padronização para 64×64:** Adaptar o projeto inteiro (`tamanho_tile_padrao`, criação de mapas, canvas do editor, paleta de tileset, minimapa, runtime e script gerador de assets) para operar com tiles de **64×64 pixels** como padrão.
+- **Folha de autotile infinita na vertical:** Separar os autotiles dos tiles comuns em uma **folha de autotile própria**, seguindo a mesma lógica do tileset (largura fixa e altura dinâmica/infinita na vertical). *(Nota: trecho final da mensagem original foi cortado aqui; revise/complemente se houver detalhes adicionais.)*

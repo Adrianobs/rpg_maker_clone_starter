@@ -19,13 +19,13 @@ def test_main_splitter_resizes_panels_without_collapsing(qtbot) -> None:
     window.show()
     qtbot.waitExposed(window)
 
-    target_sizes = [280, 960, 360]
+    target_sizes = [320, 1280]
     window.main_splitter.setSizes(target_sizes)
     sizes = window.main_splitter.sizes()
 
-    assert len(sizes) == 3
+    assert len(sizes) == 2
     assert all(size > 0 for size in sizes)
-    assert sizes[0] >= 180
+    assert sizes[0] >= 220
     assert sizes[1] >= 360
 
 

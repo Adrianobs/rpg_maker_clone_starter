@@ -32,7 +32,9 @@ from PySide6.QtWidgets import (
 from core.map_data import resize_map, save_map
 from core.tileset import resolve_tileset_path
 from core.variables import VariableStore
+from editor.collapsible_section import CollapsibleSection
 from editor.event_inspector import EventInspector
+from editor.icons import create_icon
 from editor.layer_panel import LayerPanel
 from editor.map_canvas import MapCanvas
 from editor.minimap import MinimapWidget
@@ -122,11 +124,10 @@ class EditorMainWindow(QMainWindow):
         self.layer_panel.opacity_changed.connect(self._on_layer_opacity_changed)
         self.layer_panel.lock_changed.connect(self._on_layer_lock_changed)
 
-        # Paleta de tileset (painel esquerdo)
+        # Paleta de tileset (barra lateral esquerda)
         self.palette_panel = QWidget()
         palette_layout = QVBoxLayout(self.palette_panel)
         palette_layout.setContentsMargins(6, 6, 6, 6)
-        palette_layout.addWidget(QLabel("Paleta de Tileset"))
         tileset_path = resolve_tileset_path(self.canvas.map_data.get("tileset_id"))
         self.tileset_palette = TilesetPalette(
             tile_size=self.canvas.tile_size,
@@ -138,6 +139,58 @@ class EditorMainWindow(QMainWindow):
         self.canvas.set_active_tile_id(self.tileset_palette.selected_tile_id)
         palette_layout.addWidget(self.tileset_palette)
         self.palette_panel.setMinimumWidth(180)
+
+        # Placeholder para Árvore de Mapas
+        self.map_tree_placeholder = QLabel("Mapa atual (Árvore de Mapas em breve)")
+        self.map_tree_placeholder.setWordWrap(True)
+        self.map_tree_placeholder.setContentsMargins(6, 6, 6, 6)
+
+        # Minimapa
+        self.minimap = MinimapWidget(
+            map_data=self.canvas.map_data,
+            is_layer_visible=lambda idx: self.layer_panel.get_layer(idx).visible,
+            tileset_cache=self.canvas.tileset_cache,
+        )
+        self.canvas.viewport_changed.connect(self.minimap.set_viewport_rect)
+        self.canvas.map_changed.connect(self._on_canvas_map_changed)
+        self.minimap.set_viewport_rect(self.canvas.get_viewport_rect())
+
+        # Inspetor de propriedades e eventos (oculto contextualmente sem evento selecionado)
+        self.inspector_panel = QWidget()
+        inspector_layout = QVBoxLayout(self.inspector_panel)
+        inspector_layout.setContentsMargins(6, 6, 6, 6)
+        self.inspector_status = QLabel("Ferramenta: pencil | Camada: 0")
+        inspector_layout.addWidget(self.inspector_status)
+        self.event_inspector = EventInspector()
+        self.event_inspector.set_map_bounds(
+            int(self.canvas.map_data.get("largura", 1)),
+            int(self.canvas.map_data.get("altura", 1)),
+        )
+        has_selected_event = self.canvas.selected_event_cell is not None
+        self.event_inspector.setEnabled(has_selected_event)
+        self.event_inspector.setVisible(has_selected_event)
+        self.event_inspector.event_changed.connect(self.canvas.update_event)
+        inspector_layout.addWidget(self.event_inspector)
+        inspector_layout.addStretch()
+
+        # Seções colapsáveis na barra lateral esquerda única
+        self.palette_section = CollapsibleSection("Paleta de Tileset", self.palette_panel)
+        self.map_tree_section = CollapsibleSection(
+            "Árvore de Mapas", self.map_tree_placeholder
+        )
+        self.layers_section = CollapsibleSection("Camadas", self.layer_panel)
+        self.minimap_section = CollapsibleSection("Minimapa", self.minimap)
+        self.inspector_section = CollapsibleSection("Inspetor", self.inspector_panel)
+
+        self.left_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.left_splitter.addWidget(self.palette_section)
+        self.left_splitter.addWidget(self.map_tree_section)
+        self.left_splitter.addWidget(self.layers_section)
+        self.left_splitter.addWidget(self.minimap_section)
+        self.left_splitter.addWidget(self.inspector_section)
+        self.left_splitter.setChildrenCollapsible(True)
+        self.left_splitter.setMinimumWidth(260)
+        self.left_splitter.setSizes([240, 60, 160, 140, 300])
 
         # Canvas central dentro de área rolável
         self.canvas_scroll = QScrollArea()
@@ -152,55 +205,19 @@ class EditorMainWindow(QMainWindow):
             lambda _val: self.canvas.emit_viewport_changed()
         )
 
-        # Inspetor de propriedades e eventos (painel direito inferior)
-        self.inspector_panel = QWidget()
-        inspector_layout = QVBoxLayout(self.inspector_panel)
-        inspector_layout.setContentsMargins(6, 6, 6, 6)
-        inspector_layout.addWidget(QLabel("Minimapa"))
-        self.minimap = MinimapWidget(
-            map_data=self.canvas.map_data,
-            is_layer_visible=lambda idx: self.layer_panel.get_layer(idx).visible,
-            tileset_cache=self.canvas.tileset_cache,
-        )
-        self.canvas.viewport_changed.connect(self.minimap.set_viewport_rect)
-        self.canvas.map_changed.connect(self._on_canvas_map_changed)
-        self.minimap.set_viewport_rect(self.canvas.get_viewport_rect())
-        inspector_layout.addWidget(self.minimap)
-        inspector_layout.addWidget(QLabel("Inspetor de Propriedades"))
-        self.inspector_status = QLabel("Ferramenta: pencil | Camada: 0")
-        inspector_layout.addWidget(self.inspector_status)
-        self.event_inspector = EventInspector()
-        self.event_inspector.set_map_bounds(
-            int(self.canvas.map_data.get("largura", 1)),
-            int(self.canvas.map_data.get("altura", 1)),
-        )
-        self.event_inspector.setEnabled(self.canvas.selected_event_cell is not None)
-        self.event_inspector.event_changed.connect(self.canvas.update_event)
-        inspector_layout.addWidget(self.event_inspector)
-        inspector_layout.addStretch()
-
         self.canvas.tool_changed.connect(self._update_inspector)
         self.canvas.event_mode_changed.connect(self._on_event_mode_changed)
         self.canvas.collision_mode_changed.connect(self._on_collision_mode_changed)
         self.canvas.event_selected.connect(self._on_canvas_event_selected)
-        self.canvas.event_selection_cleared.connect(
-            lambda: self.event_inspector.setEnabled(False)
-        )
-        self.layer_panel.layer_selected.connect(self._update_inspector)
+        self.canvas.event_selection_cleared.connect(self._on_canvas_event_selection_cleared)
+        self.layer_panel.layer_selected.connect(self._on_layer_selected)
 
-        # Divisores redimensionáveis para monitores wide e ultrawide
-        self.right_splitter = QSplitter(Qt.Orientation.Vertical)
-        self.right_splitter.addWidget(self.layer_panel)
-        self.right_splitter.addWidget(self.inspector_panel)
-        self.right_splitter.setChildrenCollapsible(False)
-        self.right_splitter.setSizes([450, 450])
-
+        # Divisor horizontal único: barra lateral esquerda + canvas central (sem barra direita)
         self.main_splitter = QSplitter(Qt.Orientation.Horizontal)
-        self.main_splitter.addWidget(self.palette_panel)
+        self.main_splitter.addWidget(self.left_splitter)
         self.main_splitter.addWidget(self.canvas_scroll)
-        self.main_splitter.addWidget(self.right_splitter)
         self.main_splitter.setChildrenCollapsible(False)
-        self.main_splitter.setSizes([290, 1010, 300])
+        self.main_splitter.setSizes([320, 1280])
         self.setCentralWidget(self.main_splitter)
 
         self._build_toolbar()
@@ -237,11 +254,13 @@ class EditorMainWindow(QMainWindow):
 
     def _build_toolbar(self) -> None:
         toolbar = QToolBar("Ferramentas", self)
+        toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.addToolBar(toolbar)
 
         self.tool_actions: dict[str, QAction] = {}
         for tool_id, label in TOOL_LABELS:
-            action = QAction(label, self)
+            action = QAction(create_icon(tool_id), "", self)
+            action.setToolTip(f"Ferramenta: {label}")
             action.setCheckable(True)
             action.setChecked(tool_id == self.canvas.tool)
             action.triggered.connect(lambda _checked=False, tid=tool_id: self.select_tool(tid))
@@ -251,10 +270,12 @@ class EditorMainWindow(QMainWindow):
         toolbar.addSeparator()
 
         self.copy_region_action = QAction("Copiar Região", self)
+        self.copy_region_action.setToolTip("Copiar região selecionada (Ctrl+C)")
         self.copy_region_action.triggered.connect(lambda _checked=False: self.canvas.copy_selection())
         toolbar.addAction(self.copy_region_action)
 
         self.paste_region_action = QAction("Colar Região", self)
+        self.paste_region_action.setToolTip("Colar região copiada (Ctrl+V)")
         self.paste_region_action.triggered.connect(
             lambda _checked=False: self.canvas.paste_selection()
         )
@@ -262,11 +283,13 @@ class EditorMainWindow(QMainWindow):
 
         toolbar.addSeparator()
 
-        self.undo_action = QAction("Desfazer", self)
+        self.undo_action = QAction(create_icon("undo"), "", self)
+        self.undo_action.setToolTip("Desfazer última ação (Ctrl+Z)")
         self.undo_action.triggered.connect(self.canvas.undo)
         toolbar.addAction(self.undo_action)
 
-        self.redo_action = QAction("Refazer", self)
+        self.redo_action = QAction(create_icon("redo"), "", self)
+        self.redo_action.setToolTip("Refazer ação desfeita (Ctrl+Y)")
         self.redo_action.triggered.connect(self.canvas.redo)
         toolbar.addAction(self.redo_action)
 
@@ -440,6 +463,10 @@ class EditorMainWindow(QMainWindow):
             layers[layer_index]["travada"] = bool(locked)
         self.canvas.update()
 
+    def _on_layer_selected(self, _layer_index: int) -> None:
+        self._on_canvas_event_selection_cleared()
+        self._update_inspector()
+
     def _on_canvas_map_changed(self) -> None:
         self.layer_panel.sync_from_map_data(self.canvas.map_data)
         self.minimap.set_map_data(self.canvas.map_data)
@@ -448,16 +475,28 @@ class EditorMainWindow(QMainWindow):
             int(self.canvas.map_data.get("largura", 1)),
             int(self.canvas.map_data.get("altura", 1)),
         )
-        self.event_inspector.setEnabled(self.canvas.selected_event_cell is not None)
+        has_event = self.canvas.selected_event_cell is not None
+        self.event_inspector.setEnabled(has_event)
+        self.event_inspector.setVisible(has_event)
 
     def _on_canvas_event_selected(self, event_data: dict[str, Any]) -> None:
+        self.inspector_section.set_collapsed(False)
         self.event_inspector.setEnabled(True)
+        self.event_inspector.setVisible(True)
         self.event_inspector.load_event(event_data)
+        self.event_inspector.updateGeometry()
+        QApplication.processEvents()
+
+    def _on_canvas_event_selection_cleared(self) -> None:
+        self.event_inspector.setEnabled(False)
+        self.event_inspector.setVisible(False)
 
     def _on_event_mode_changed(self, enabled: bool) -> None:
         if hasattr(self, "event_mode_action"):
             with QSignalBlocker(self.event_mode_action):
                 self.event_mode_action.setChecked(enabled)
+        if not enabled:
+            self._on_canvas_event_selection_cleared()
         self._update_inspector()
 
     def _on_collision_mode_changed(self, enabled: bool) -> None:
