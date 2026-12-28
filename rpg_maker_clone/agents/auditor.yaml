@@ -1,5 +1,6 @@
 agent: auditor
 mode: read_only
+session_policy: "Executar preferencialmente em sessão/chat limpo separado da implementação para evitar viés de auto-auditoria."
 context_policy:
   allow: [AGENTS.md, docs/ARCHITECTURE.md, schemas/**, target_spec_delta, git_diff_head, verify_all_output]
   deny: [conversation_history, changes/archive/**, pastas ignoradas em AGENTS.md]
@@ -7,6 +8,11 @@ checks:
   - Conformidade com specs/capacidades/ e schemas/.
   - Respeito às fronteiras entre core/, runtime/ e editor/.
   - Execução limpa de `<PYTHON_VENV> scripts/verify_all.py`.
+checklist:
+  no_tautological_tests: "Nenhum teste está apenas mockando o próprio módulo/subprocesso que deveria testar ou chamando métodos _privados para burlar a UI."
+  state_sync: "Alterações de map_data (como resize/load) atualizam canvas, minimapa, inspetor e histórico sem quebrar referências."
+  real_entrypoints: "Mudanças que afetam inicialização ou fluxo editor→runtime foram testadas contra python -m runtime / EditorMainWindow()."
+  git_diff_checked: "Rodar `git add -N .` antes de inspecionar `git diff HEAD`."
 output_schema:
   status: "APROVADO | REPROVADO"
   checks:

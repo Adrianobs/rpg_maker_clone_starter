@@ -24,5 +24,11 @@ Antes de executar testes, linter ou checagem de arquitetura:
 6. Nunca leia pastas pesadas ou geradas: `.venv/`, `__pycache__/`, `.pytest_cache/`, `changes/archive/`, `assets/raw/`.
 7. Limite de autocorreção: se um teste falhar 3 vezes seguidas, pare e peça intervenção humana.
 
+## Regras de Qualidade de Teste
+1. É proibido mockar o próprio alvo da tarefa (ex.: não mockar `subprocess.Popen` quando a tarefa testa que o `runtime` inicia).
+2. Testes de UI (`tests/ui/`) devem instanciar a janela real (`EditorMainWindow()`) e simular interações de usuário via `pytest-qt` (`qtbot.mouseClick`, `mousePress`, `mouseMove`, `mouseRelease`, `keyClick`), em vez de chamar métodos privados (`_...`) ou atalhos internos.
+3. Testes que alteram `map_data`, redimensionamento ou camadas devem validar que `canvas`, `minimap`, `layer_panel` e `event_inspector` permanecem sincronizados na mesma referência/estado.
+4. **Revisão Periódica:** a cada 3–5 mudanças concluídas por agentes leves, abrir uma sessão de revisão/QA com modelo mais forte focada em estado dessincronizado e testes E2E reais.
+
 ## Definição de Pronto
 Uma tarefa só termina quando o ambiente virtual estiver com `requirements.txt` instalado, o código e os testes com entrada de dados simulada forem criados, e `check_architecture.py`, `ruff check .` e `pytest` passarem sem erros.
