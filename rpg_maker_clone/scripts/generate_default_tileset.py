@@ -3,8 +3,28 @@
 from __future__ import annotations
 
 import struct
+import sys
 import zlib
 from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from core.autotile import (
+    AUTOTILE_BLOCK_ROWS,
+    AUTOTILE_COLS,
+    BIT_EAST,
+    BIT_NORTH,
+    BIT_NORTHEAST,
+    BIT_NORTHWEST,
+    BIT_SOUTH,
+    BIT_SOUTHEAST,
+    BIT_SOUTHWEST,
+    BIT_WEST,
+    VARIANT_TO_MASK,
+    get_autotile_cell_coords,
+)
 
 TILE_SIZE = 32
 COLS = 8
@@ -12,16 +32,9 @@ ROWS = 4
 WIDTH = COLS * TILE_SIZE
 HEIGHT = ROWS * TILE_SIZE
 
-AUTOTILE_COLS = 4
-AUTOTILE_BLOCK_ROWS = 4
-AUTOTILE_TERRAIN_COUNT = 4
+AUTOTILE_TERRAIN_COUNT = 10
 AUTOTILE_WIDTH = AUTOTILE_COLS * TILE_SIZE
 AUTOTILE_HEIGHT = AUTOTILE_TERRAIN_COUNT * AUTOTILE_BLOCK_ROWS * TILE_SIZE
-
-BIT_NORTH = 1
-BIT_EAST = 2
-BIT_SOUTH = 4
-BIT_WEST = 8
 
 Color = tuple[int, int, int, int]
 TRANSPARENT: Color = (0, 0, 0, 0)
@@ -423,22 +436,40 @@ def _draw_autotile_variant(
     border_color: Color,
     detail_color: Color,
 ) -> None:
-    """Desenha uma variante 4x4 com bordas orgânicas e transparência externa RGBA."""
+    """Desenha uma variante 8-vizinhos com bordas orgânicas, cantos internos e RGBA."""
     _fill_tile(pixels, AUTOTILE_WIDTH, AUTOTILE_HEIGHT, col, row, TRANSPARENT)
     pad = 4
+    border_w = 3
     x0 = 0 if (mask & BIT_WEST) else pad
     x1 = TILE_SIZE if (mask & BIT_EAST) else TILE_SIZE - pad
     y0 = 0 if (mask & BIT_NORTH) else pad
     y1 = TILE_SIZE if (mask & BIT_SOUTH) else TILE_SIZE - pad
 
+    inner_ne = bool((mask & BIT_NORTH) and (mask & BIT_EAST) and not (mask & BIT_NORTHEAST))
+    inner_se = bool((mask & BIT_SOUTH) and (mask & BIT_EAST) and not (mask & BIT_SOUTHEAST))
+    inner_sw = bool((mask & BIT_SOUTH) and (mask & BIT_WEST) and not (mask & BIT_SOUTHWEST))
+    inner_nw = bool((mask & BIT_NORTH) and (mask & BIT_WEST) and not (mask & BIT_NORTHWEST))
+
     for y in range(y0, y1):
         for x in range(x0, x1):
+            if (
+                (inner_ne and x >= TILE_SIZE - pad and y < pad)
+                or (inner_se and x >= TILE_SIZE - pad and y >= TILE_SIZE - pad)
+                or (inner_sw and x < pad and y >= TILE_SIZE - pad)
+                or (inner_nw and x < pad and y < pad)
+            ):
+                continue
+
             ox, oy = col * TILE_SIZE + x, row * TILE_SIZE + y
             is_border = (
-                (not (mask & BIT_WEST) and x < x0 + 3)
-                or (not (mask & BIT_EAST) and x >= x1 - 3)
-                or (not (mask & BIT_NORTH) and y < y0 + 3)
-                or (not (mask & BIT_SOUTH) and y >= y1 - 3)
+                (not (mask & BIT_WEST) and x < x0 + border_w)
+                or (not (mask & BIT_EAST) and x >= x1 - border_w)
+                or (not (mask & BIT_NORTH) and y < y0 + border_w)
+                or (not (mask & BIT_SOUTH) and y >= y1 - border_w)
+                or (inner_ne and x >= TILE_SIZE - pad - border_w and y < pad + border_w)
+                or (inner_se and x >= TILE_SIZE - pad - border_w and y >= TILE_SIZE - pad - border_w)
+                or (inner_sw and x < pad + border_w and y >= TILE_SIZE - pad - border_w)
+                or (inner_nw and x < pad + border_w and y < pad + border_w)
             )
             if is_border:
                 color = border_color
@@ -449,8 +480,152 @@ def _draw_autotile_variant(
             _set_px(pixels, AUTOTILE_WIDTH, AUTOTILE_HEIGHT, ox, oy, color)
 
 
+def _draw_table_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, row: int) -> None:
+    """Mesa de madeira em RGBA transparente."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    _draw_rect(pixels, buf_w, buf_h, col, row, 4, 9, 24, 10, (156, 102, 58, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 5, 10, 22, 3, (182, 128, 78, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 6, 19, 3, 9, (108, 68, 36, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 23, 19, 3, 9, (108, 68, 36, 255))
+
+
+def _draw_chair_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, row: int) -> None:
+    """Cadeira de madeira em RGBA transparente."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    _draw_rect(pixels, buf_w, buf_h, col, row, 10, 6, 12, 10, (148, 96, 52, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 9, 15, 14, 5, (176, 122, 72, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 10, 20, 3, 8, (104, 64, 34, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 19, 20, 3, 8, (104, 64, 34, 255))
+
+
+def _draw_bed_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, row: int) -> None:
+    """Cama com lençol e travesseiro em RGBA transparente."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    _draw_rect(pixels, buf_w, buf_h, col, row, 6, 5, 20, 23, (112, 70, 38, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 8, 7, 16, 6, (238, 238, 244, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 8, 13, 16, 13, (186, 56, 64, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 8, 13, 16, 3, (226, 226, 234, 255))
+
+
+def _draw_bookshelf_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, row: int) -> None:
+    """Estante de livros em RGBA transparente."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    _draw_rect(pixels, buf_w, buf_h, col, row, 5, 4, 22, 25, (116, 74, 40, 255))
+    for sy in (7, 14, 21):
+        _draw_rect(pixels, buf_w, buf_h, col, row, 7, sy, 18, 5, (74, 48, 26, 255))
+        _draw_rect(pixels, buf_w, buf_h, col, row, 8, sy + 1, 3, 4, (196, 64, 64, 255))
+        _draw_rect(pixels, buf_w, buf_h, col, row, 12, sy + 1, 3, 4, (68, 134, 206, 255))
+        _draw_rect(pixels, buf_w, buf_h, col, row, 16, sy + 1, 3, 4, (74, 168, 86, 255))
+        _draw_rect(pixels, buf_w, buf_h, col, row, 20, sy + 1, 4, 4, (222, 186, 68, 255))
+
+
+def _draw_cabinet_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, row: int) -> None:
+    """Armário de madeira com puxadores em RGBA transparente."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    _draw_rect(pixels, buf_w, buf_h, col, row, 6, 6, 20, 22, (132, 86, 48, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 8, 8, 7, 18, (158, 108, 62, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 17, 8, 7, 18, (158, 108, 62, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 13, 15, 2, 3, (228, 194, 72, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 17, 15, 2, 3, (228, 194, 72, 255))
+
+
+def _draw_rug_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, row: int) -> None:
+    """Tapete decorativo com borda dourada em RGBA transparente."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    _draw_rect(pixels, buf_w, buf_h, col, row, 4, 7, 24, 18, (162, 46, 54, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 6, 9, 20, 14, (218, 180, 68, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 8, 11, 16, 10, (142, 38, 46, 255))
+
+
+def _draw_bench_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, row: int) -> None:
+    """Banco de praça em RGBA transparente."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    _draw_rect(pixels, buf_w, buf_h, col, row, 4, 11, 24, 5, (152, 100, 56, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 4, 17, 24, 4, (176, 122, 72, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 6, 21, 3, 6, (72, 76, 86, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 23, 21, 3, 6, (72, 76, 86, 255))
+
+
+def _draw_fountain_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, row: int) -> None:
+    """Fonte de pedra com água em RGBA transparente."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    _draw_rect(pixels, buf_w, buf_h, col, row, 4, 14, 24, 13, (132, 138, 148, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 6, 16, 20, 8, (54, 134, 214, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 14, 7, 4, 12, (162, 168, 178, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 12, 6, 8, 3, (124, 196, 246, 255))
+
+
+def _draw_statue_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, row: int) -> None:
+    """Estátua de pedra sobre pedestal em RGBA transparente."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    _draw_rect(pixels, buf_w, buf_h, col, row, 7, 22, 18, 6, (112, 118, 128, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 11, 12, 10, 11, (158, 164, 174, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 13, 6, 6, 6, (182, 188, 198, 255))
+
+
+def _draw_banner_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, row: int) -> None:
+    """Estandarte / bandeira medieval em RGBA transparente."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    _draw_rect(pixels, buf_w, buf_h, col, row, 8, 4, 3, 25, (112, 74, 42, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 11, 6, 14, 12, (194, 48, 56, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 14, 9, 6, 5, (236, 198, 66, 255))
+
+
+def _draw_pot_plant_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, row: int) -> None:
+    """Vaso de planta decorativo em RGBA transparente."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    _draw_rect(pixels, buf_w, buf_h, col, row, 10, 18, 12, 10, (168, 86, 54, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 9, 16, 14, 3, (192, 104, 68, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 9, 8, 14, 9, (52, 148, 64, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 12, 5, 8, 6, (82, 182, 86, 255))
+
+
+def _draw_sack_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, row: int) -> None:
+    """Saco de suprimentos em RGBA transparente."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    _draw_rect(pixels, buf_w, buf_h, col, row, 8, 13, 16, 14, (192, 162, 114, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 11, 9, 10, 5, (176, 146, 98, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 11, 13, 10, 2, (124, 82, 46, 255))
+
+
+def _draw_anvil_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, row: int) -> None:
+    """Bigorna de ferreiro em RGBA transparente."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    _draw_rect(pixels, buf_w, buf_h, col, row, 5, 11, 22, 6, (86, 92, 104, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 10, 17, 12, 6, (68, 72, 82, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 7, 23, 18, 4, (54, 58, 68, 255))
+
+
+def _draw_arch_door_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, row: int) -> None:
+    """Porta em arco com moldura de pedra em RGBA transparente."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    _draw_rect(pixels, buf_w, buf_h, col, row, 6, 6, 20, 24, (108, 112, 122, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 9, 9, 14, 21, (118, 72, 40, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 11, 7, 10, 3, (118, 72, 40, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 19, 18, 2, 3, (230, 198, 72, 255))
+
+
+def _draw_stained_window_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, row: int) -> None:
+    """Janela vitral colorida em RGBA transparente."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    _draw_rect(pixels, buf_w, buf_h, col, row, 7, 6, 18, 20, (82, 86, 96, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 9, 8, 7, 8, (226, 84, 96, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 16, 8, 7, 8, (88, 176, 236, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 9, 16, 7, 8, (242, 206, 74, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 16, 16, 7, 8, (96, 194, 118, 255))
+
+
+def _draw_open_chest_rgba(pixels: bytearray, buf_w: int, buf_h: int, col: int, row: int) -> None:
+    """Baú aberto com ouro em RGBA transparente."""
+    _fill_tile(pixels, buf_w, buf_h, col, row, TRANSPARENT)
+    _draw_rect(pixels, buf_w, buf_h, col, row, 6, 8, 20, 7, (148, 90, 44, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 7, 13, 18, 4, (246, 208, 64, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 6, 16, 20, 10, (124, 72, 34, 255))
+    _draw_rect(pixels, buf_w, buf_h, col, row, 6, 16, 20, 2, (226, 190, 62, 255))
+
+
 def generate_default_tileset(output_path: Path | None = None) -> Path:
-    """Gera o tileset temático 32x32 RGBA padrão (256x128px)."""
+    """Gera o tileset 32x32 RGBA padrão (256x128px) contendo apenas objetos únicos/pontuais."""
     target = (
         Path(output_path)
         if output_path is not None
@@ -460,70 +635,52 @@ def generate_default_tileset(output_path: Path | None = None) -> Path:
 
     pixels = bytearray(WIDTH * HEIGHT * 4)
 
-    # Linha 0: pisos base + árvore RGBA
-    _draw_grass(pixels, WIDTH, HEIGHT, 0, 0)
-    _draw_water(pixels, WIDTH, HEIGHT, 1, 0)
-    _draw_wall(pixels, WIDTH, HEIGHT, 2, 0)
-    _draw_stone(pixels, WIDTH, HEIGHT, 3, 0)
-    _draw_wood_floor(pixels, WIDTH, HEIGHT, 4, 0)
-    _draw_tree_rgba(pixels, WIDTH, HEIGHT, 5, 0)
-    _draw_sand(pixels, WIDTH, HEIGHT, 6, 0)
-    _draw_dirt(pixels, WIDTH, HEIGHT, 7, 0)
+    # Linha 0: portas, janelas, chaminé, placa e baús (objetos únicos RGBA)
+    _draw_door_rgba(pixels, WIDTH, HEIGHT, 0, 0)
+    _draw_arch_door_rgba(pixels, WIDTH, HEIGHT, 1, 0)
+    _draw_window_rgba(pixels, WIDTH, HEIGHT, 2, 0)
+    _draw_stained_window_rgba(pixels, WIDTH, HEIGHT, 3, 0)
+    _draw_chimney_rgba(pixels, WIDTH, HEIGHT, 4, 0)
+    _draw_signpost_rgba(pixels, WIDTH, HEIGHT, 5, 0)
+    _draw_chest_rgba(pixels, WIDTH, HEIGHT, 6, 0)
+    _draw_open_chest_rgba(pixels, WIDTH, HEIGHT, 7, 0)
 
-    # Linha 1: natureza e montanhas (sobreposição RGBA transparente)
-    _draw_bush_rgba(pixels, WIDTH, HEIGHT, 0, 1, berries=False)
-    _draw_bush_rgba(pixels, WIDTH, HEIGHT, 1, 1, berries=True)
-    _draw_flowers_rgba(pixels, WIDTH, HEIGHT, 2, 1)
-    _draw_boulder_rgba(pixels, WIDTH, HEIGHT, 3, 1)
-    _draw_pine_rgba(pixels, WIDTH, HEIGHT, 4, 1)
-    _draw_stump_rgba(pixels, WIDTH, HEIGHT, 5, 1)
-    _draw_mountain_rgba(pixels, WIDTH, HEIGHT, 6, 1, snow=False)
-    _draw_mountain_rgba(pixels, WIDTH, HEIGHT, 7, 1, snow=True)
+    # Linha 1: móveis e itens de interior (objetos únicos RGBA)
+    _draw_table_rgba(pixels, WIDTH, HEIGHT, 0, 1)
+    _draw_chair_rgba(pixels, WIDTH, HEIGHT, 1, 1)
+    _draw_bed_rgba(pixels, WIDTH, HEIGHT, 2, 1)
+    _draw_bookshelf_rgba(pixels, WIDTH, HEIGHT, 3, 1)
+    _draw_cabinet_rgba(pixels, WIDTH, HEIGHT, 4, 1)
+    _draw_rug_rgba(pixels, WIDTH, HEIGHT, 5, 1)
+    _draw_barrel_rgba(pixels, WIDTH, HEIGHT, 6, 1)
+    _draw_crate_rgba(pixels, WIDTH, HEIGHT, 7, 1)
 
-    # Linha 2: cercas, telhados e fachadas (sobreposição RGBA transparente)
-    _draw_fence_rgba(pixels, WIDTH, HEIGHT, 0, 2, "h")
-    _draw_fence_rgba(pixels, WIDTH, HEIGHT, 1, 2, "v")
-    _draw_fence_rgba(pixels, WIDTH, HEIGHT, 2, 2, "corner")
-    _draw_roof_rgba(
-        pixels,
-        WIDTH,
-        HEIGHT,
-        3,
-        2,
-        primary=(168, 62, 54, 255),
-        highlight=(202, 92, 82, 255),
-        shadow=(118, 40, 36, 255),
-    )
-    _draw_roof_rgba(
-        pixels,
-        WIDTH,
-        HEIGHT,
-        4,
-        2,
-        primary=(66, 98, 146, 255),
-        highlight=(98, 134, 184, 255),
-        shadow=(44, 68, 106, 255),
-    )
-    _draw_chimney_rgba(pixels, WIDTH, HEIGHT, 5, 2)
-    _draw_window_rgba(pixels, WIDTH, HEIGHT, 6, 2)
-    _draw_door_rgba(pixels, WIDTH, HEIGHT, 7, 2)
+    # Linha 2: praça, iluminação e marcos (objetos únicos RGBA)
+    _draw_lamp_rgba(pixels, WIDTH, HEIGHT, 0, 2)
+    _draw_well_rgba(pixels, WIDTH, HEIGHT, 1, 2)
+    _draw_campfire_rgba(pixels, WIDTH, HEIGHT, 2, 2)
+    _draw_monument_rgba(pixels, WIDTH, HEIGHT, 3, 2)
+    _draw_bench_rgba(pixels, WIDTH, HEIGHT, 4, 2)
+    _draw_fountain_rgba(pixels, WIDTH, HEIGHT, 5, 2)
+    _draw_statue_rgba(pixels, WIDTH, HEIGHT, 6, 2)
+    _draw_banner_rgba(pixels, WIDTH, HEIGHT, 7, 2)
 
-    # Linha 3: decorações e props de RPG (sobreposição RGBA transparente)
-    _draw_signpost_rgba(pixels, WIDTH, HEIGHT, 0, 3)
-    _draw_chest_rgba(pixels, WIDTH, HEIGHT, 1, 3)
-    _draw_barrel_rgba(pixels, WIDTH, HEIGHT, 2, 3)
-    _draw_crate_rgba(pixels, WIDTH, HEIGHT, 3, 3)
-    _draw_lamp_rgba(pixels, WIDTH, HEIGHT, 4, 3)
-    _draw_well_rgba(pixels, WIDTH, HEIGHT, 5, 3)
-    _draw_campfire_rgba(pixels, WIDTH, HEIGHT, 6, 3)
-    _draw_monument_rgba(pixels, WIDTH, HEIGHT, 7, 3)
+    # Linha 3: cercas pontuais e decorações de cenário (objetos únicos RGBA)
+    _draw_boulder_rgba(pixels, WIDTH, HEIGHT, 0, 3)
+    _draw_stump_rgba(pixels, WIDTH, HEIGHT, 1, 3)
+    _draw_fence_rgba(pixels, WIDTH, HEIGHT, 2, 3, "h")
+    _draw_fence_rgba(pixels, WIDTH, HEIGHT, 3, 3, "v")
+    _draw_fence_rgba(pixels, WIDTH, HEIGHT, 4, 3, "corner")
+    _draw_pot_plant_rgba(pixels, WIDTH, HEIGHT, 5, 3)
+    _draw_sack_rgba(pixels, WIDTH, HEIGHT, 6, 3)
+    _draw_anvil_rgba(pixels, WIDTH, HEIGHT, 7, 3)
 
     target.write_bytes(_make_png(WIDTH, HEIGHT, pixels))
     return target
 
 
 def generate_default_autotile(output_path: Path | None = None) -> Path:
-    """Gera a folha dedicada de autotile 32x32 RGBA (128x512px, 4 terrenos verticais)."""
+    """Gera a folha dedicada de autotile 32x32 RGBA (128x3840px, 10 terrenos verticais)."""
     target = (
         Path(output_path)
         if output_path is not None
@@ -534,20 +691,31 @@ def generate_default_autotile(output_path: Path | None = None) -> Path:
     pixels = bytearray(AUTOTILE_WIDTH * AUTOTILE_HEIGHT * 4)
 
     terrains: list[tuple[Color, Color, Color]] = [
-        # Grama
+        # 0: Grama
         ((66, 148, 70, 255), (44, 108, 48, 255), (102, 188, 96, 255)),
-        # Água com borda orgânica
+        # 1: Água
         ((40, 112, 190, 255), (156, 210, 244, 255), (84, 160, 228, 255)),
-        # Estrada de terra
-        ((150, 108, 68, 255), (112, 76, 46, 255), (178, 136, 92, 255)),
-        # Parede / telhado
+        # 2: Areia
+        ((218, 198, 132, 255), (176, 152, 92, 255), (236, 220, 158, 255)),
+        # 3: Terra
+        ((132, 92, 58, 255), (96, 64, 38, 255), (156, 114, 76, 255)),
+        # 4: Estradas
+        ((164, 132, 92, 255), (118, 88, 56, 255), (192, 164, 124, 255)),
+        # 5: Paredes
         ((118, 114, 126, 255), (68, 64, 76, 255), (152, 148, 160, 255)),
+        # 6: Telhados
+        ((168, 62, 54, 255), (114, 38, 34, 255), (204, 96, 86, 255)),
+        # 7: Árvores (copa conectável)
+        ((38, 116, 52, 255), (24, 78, 34, 255), (76, 164, 78, 255)),
+        # 8: Arbustos
+        ((52, 136, 60, 255), (32, 92, 40, 255), (206, 52, 58, 255)),
+        # 9: Flores
+        ((74, 158, 74, 255), (48, 116, 52, 255), (242, 208, 64, 255)),
     ]
 
     for terrain_idx, (base_c, border_c, detail_c) in enumerate(terrains):
-        for mask in range(16):
-            col = mask % AUTOTILE_COLS
-            row = terrain_idx * AUTOTILE_BLOCK_ROWS + (mask // AUTOTILE_COLS)
+        for mask in VARIANT_TO_MASK.values():
+            col, row = get_autotile_cell_coords(terrain_idx, mask)
             _draw_autotile_variant(pixels, col, row, mask, base_c, border_c, detail_c)
 
     target.write_bytes(_make_png(AUTOTILE_WIDTH, AUTOTILE_HEIGHT, pixels))

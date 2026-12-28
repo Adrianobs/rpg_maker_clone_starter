@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from core.drawing_tools import EMPTY_TILE, CellChange, UndoRedoStack
@@ -13,10 +13,19 @@ BIT_EAST = 2
 BIT_SOUTH = 4
 BIT_WEST = 8
 
-# Endereçamento da folha de autotile infinita na vertical
+# Bits diagonais (ativos somente quando os dois ortogonais adjacentes também pertencem ao terreno)
+BIT_NORTHEAST = 16
+BIT_SOUTHEAST = 32
+BIT_SOUTHWEST = 64
+BIT_NORTHWEST = 128
+
+# Endereçamento da folha de autotile infinita na vertical (4 colunas x 12 linhas = 48 slots)
 AUTOTILE_ID_BASE = 10000
 AUTOTILE_COLS = 4
-AUTOTILE_BLOCK_ROWS = 4
+AUTOTILE_STRIDE = 48
+AUTOTILE_VARIANT_COUNT = 47
+AUTOTILE_BLOCK_ROWS = AUTOTILE_STRIDE // AUTOTILE_COLS
+LEGACY_AUTOTILE_BLOCK_ROWS = 4
 TERRAIN_VARIANT_COUNT = 16
 
 # Faixas legadas de tile_id reservadas para terrenos nomeados (16 variantes: bitmask 0..15).
@@ -25,6 +34,42 @@ TERRAIN_BASE_TILE_IDS: dict[str, int] = {
     "agua": 16,
     "estrada": 32,
 }
+
+
+def normalize_autotile_bitmask(bitmask: int) -> int:
+    """Remove bits diagonais cujos dois vizinhos ortogonais adjacentes não estejam ativos."""
+    cardinal = bitmask & 0x0F
+    mask = cardinal
+    if (bitmask & BIT_NORTHEAST) and (cardinal & BIT_NORTH) and (cardinal & BIT_EAST):
+        mask |= BIT_NORTHEAST
+    if (bitmask & BIT_SOUTHEAST) and (cardinal & BIT_SOUTH) and (cardinal & BIT_EAST):
+        mask |= BIT_SOUTHEAST
+    if (bitmask & BIT_SOUTHWEST) and (cardinal & BIT_SOUTH) and (cardinal & BIT_WEST):
+        mask |= BIT_SOUTHWEST
+    if (bitmask & BIT_NORTHWEST) and (cardinal & BIT_NORTH) and (cardinal & BIT_WEST):
+        mask |= BIT_NORTHWEST
+    return mask
+
+
+def _build_variant_tables() -> tuple[dict[int, int], dict[int, int]]:
+    """Constrói tabelas canônicas bitmask 8-vizinhos <-> índice de variante (0..46)."""
+    mask_to_variant: dict[int, int] = {mask: mask for mask in range(16)}
+    next_variant = 16
+    for raw in range(16, 256):
+        norm = normalize_autotile_bitmask(raw)
+        if norm not in mask_to_variant:
+            mask_to_variant[norm] = next_variant
+            next_variant += 1
+    variant_to_mask = {variant: mask for mask, variant in mask_to_variant.items()}
+    return mask_to_variant, variant_to_mask
+
+
+MASK_TO_VARIANT, VARIANT_TO_MASK = _build_variant_tables()
+
+
+def bitmask_to_variant(bitmask: int) -> int:
+    """Mapeia um bitmask de 8 vizinhos para o índice de variante canônico (0..46)."""
+    return MASK_TO_VARIANT[normalize_autotile_bitmask(bitmask)]
 
 
 def is_autotile_id(tile_id: int) -> bool:
@@ -36,29 +81,56 @@ def get_terrain_index(tile_id: int) -> int | None:
     """Retorna o índice vertical do terreno (``k >= 0``) para um autotile, ou ``None``."""
     if tile_id < AUTOTILE_ID_BASE:
         return None
-    return (tile_id - AUTOTILE_ID_BASE) // TERRAIN_VARIANT_COUNT
+    return (tile_id - AUTOTILE_ID_BASE) // AUTOTILE_STRIDE
+
+
+def get_autotile_variant(tile_id: int) -> int | None:
+    """Retorna o índice de variante (0..46) embutido em um ``tile_id`` de autotile, ou ``None``."""
+    if tile_id < AUTOTILE_ID_BASE:
+        return None
+    return (tile_id - AUTOTILE_ID_BASE) % AUTOTILE_STRIDE
 
 
 def get_autotile_mask(tile_id: int) -> int | None:
-    """Retorna o bitmask (0..15) embutido em um ``tile_id`` de autotile, ou ``None``."""
-    if tile_id < AUTOTILE_ID_BASE:
+    """Retorna o bitmask 8-vizinhos embutido em um ``tile_id`` de autotile, ou ``None``."""
+    variant = get_autotile_variant(tile_id)
+    if variant is None:
         return None
-    return (tile_id - AUTOTILE_ID_BASE) % TERRAIN_VARIANT_COUNT
+    return VARIANT_TO_MASK.get(variant, variant & 0x0F)
 
 
 def make_autotile_id(terrain_index: int, bitmask: int) -> int:
     """Constrói o ``tile_id`` de um autotile a partir do bloco vertical e do bitmask."""
     if terrain_index < 0:
         raise ValueError(f"terrain_index deve ser >= 0, recebido: {terrain_index}")
-    return AUTOTILE_ID_BASE + terrain_index * TERRAIN_VARIANT_COUNT + (bitmask & 0x0F)
+    variant = bitmask_to_variant(bitmask)
+    return AUTOTILE_ID_BASE + terrain_index * AUTOTILE_STRIDE + variant
 
 
-def get_autotile_cell_coords(terrain_index: int, bitmask: int) -> tuple[int, int]:
-    """Retorna ``(col, row)`` na folha de autotile infinita na vertical."""
+def get_autotile_cell_coords(
+    terrain_index: int,
+    bitmask: int,
+    *,
+    legacy_16: bool = False,
+) -> tuple[int, int]:
+    """Retorna ``(col, row)`` na folha de autotile infinita na vertical.
+
+    Quando ``legacy_16=True``, aplica fallback seguro para a máscara cardinal (0..15)
+    em folhas legadas de 4 linhas por terreno.
+    """
     if terrain_index < 0:
         raise ValueError(f"terrain_index deve ser >= 0, recebido: {terrain_index}")
-    mask = bitmask & 0x0F
-    return mask % AUTOTILE_COLS, terrain_index * AUTOTILE_BLOCK_ROWS + (mask // AUTOTILE_COLS)
+    if legacy_16:
+        mask = bitmask & 0x0F
+        return (
+            mask % AUTOTILE_COLS,
+            terrain_index * LEGACY_AUTOTILE_BLOCK_ROWS + (mask // AUTOTILE_COLS),
+        )
+    variant = bitmask_to_variant(bitmask)
+    return (
+        variant % AUTOTILE_COLS,
+        terrain_index * AUTOTILE_BLOCK_ROWS + (variant // AUTOTILE_COLS),
+    )
 
 
 def compute_terrain_bitmask(
@@ -67,7 +139,7 @@ def compute_terrain_bitmask(
     y: int,
     terrain_index: int,
 ) -> int:
-    """Calcula o bitmask cardinal (0..15) isolado por ``terrain_index``."""
+    """Calcula o bitmask 8-vizinhos isolado por ``terrain_index``."""
     height = len(grid)
     width = len(grid[0]) if height else 0
     if not (0 <= x < width and 0 <= y < height):
@@ -78,15 +150,28 @@ def compute_terrain_bitmask(
             return False
         return get_terrain_index(grid[ny][nx]) == terrain_index
 
+    n = _matches(x, y - 1)
+    e = _matches(x + 1, y)
+    s = _matches(x, y + 1)
+    w = _matches(x - 1, y)
+
     mask = 0
-    if _matches(x, y - 1):
+    if n:
         mask |= BIT_NORTH
-    if _matches(x + 1, y):
+    if e:
         mask |= BIT_EAST
-    if _matches(x, y + 1):
+    if s:
         mask |= BIT_SOUTH
-    if _matches(x - 1, y):
+    if w:
         mask |= BIT_WEST
+    if n and e and _matches(x + 1, y - 1):
+        mask |= BIT_NORTHEAST
+    if s and e and _matches(x + 1, y + 1):
+        mask |= BIT_SOUTHEAST
+    if s and w and _matches(x - 1, y + 1):
+        mask |= BIT_SOUTHWEST
+    if n and w and _matches(x - 1, y - 1):
+        mask |= BIT_NORTHWEST
     return mask
 
 
@@ -190,9 +275,10 @@ def apply_autotile_brush(
         return []
 
     affected_cells = [
-        (cx, cy)
-        for cx, cy in ((x, y), (x, y - 1), (x + 1, y), (x, y + 1), (x - 1, y))
-        if 0 <= cx < width and 0 <= cy < height
+        (x + dx, y + dy)
+        for dy in (-1, 0, 1)
+        for dx in (-1, 0, 1)
+        if 0 <= x + dx < width and 0 <= y + dy < height
     ]
 
     if is_autotile_id(tile_id):
@@ -246,6 +332,136 @@ def apply_autotile_brush(
     for (cx, cy), new_val in new_values.items():
         old_val = previous_values[(cx, cy)]
         grid[cy][cx] = new_val
+        if old_val != new_val:
+            changes.append(CellChange(layer_index, cx, cy, old_val, new_val))
+
+    if history is not None:
+        history.push(changes)
+    return changes
+
+
+def apply_autotile_batch(
+    map_data: dict[str, Any],
+    layer_index: int,
+    cells: Iterable[tuple[int, int]],
+    tile_id: int,
+    history: UndoRedoStack | None = None,
+) -> list[CellChange]:
+    """Rasteriza ``cells`` em lote e recalcula bitmasks 8-vizinhos da forma e vizinhos."""
+    layers = map_data["camadas"]
+    if not (0 <= layer_index < len(layers)):
+        raise IndexError(f"Índice de camada inválido: {layer_index}")
+    grid = layers[layer_index]["dados"]
+    height = len(grid)
+    width = len(grid[0]) if height else 0
+
+    valid_cells = list(
+        dict.fromkeys((cx, cy) for cx, cy in cells if 0 <= cx < width and 0 <= cy < height)
+    )
+    if not valid_cells:
+        return []
+
+    if not is_autotile_id(tile_id):
+        changes: list[CellChange] = []
+        for cx, cy in valid_cells:
+            old_val = grid[cy][cx]
+            if old_val != tile_id:
+                grid[cy][cx] = tile_id
+                changes.append(CellChange(layer_index, cx, cy, old_val, tile_id))
+        if history is not None:
+            history.push(changes)
+        return changes
+
+    target_idx = get_terrain_index(tile_id)
+    assert target_idx is not None
+
+    affected_set: set[tuple[int, int]] = set()
+    for cx, cy in valid_cells:
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                nx, ny = cx + dx, cy + dy
+                if 0 <= nx < width and 0 <= ny < height:
+                    affected_set.add((nx, ny))
+
+    affected_cells = sorted(affected_set, key=lambda item: (item[1], item[0]))
+    previous_values = {(cx, cy): grid[cy][cx] for cx, cy in affected_cells}
+
+    # 1) Grava todas as células da forma antes do cálculo de vizinhança
+    base_tile = make_autotile_id(target_idx, 0)
+    for cx, cy in valid_cells:
+        grid[cy][cx] = base_tile
+
+    # 2) Recalcula bitmasks 8-vizinhos de todas as células de autotile afetadas
+    new_values: dict[tuple[int, int], int] = {}
+    for cx, cy in affected_cells:
+        c_idx = get_terrain_index(grid[cy][cx])
+        if c_idx is None:
+            continue
+        mask = compute_terrain_bitmask(grid, cx, cy, c_idx)
+        new_values[(cx, cy)] = make_autotile_id(c_idx, mask)
+
+    changes = []
+    for (cx, cy), new_val in new_values.items():
+        grid[cy][cx] = new_val
+        old_val = previous_values[(cx, cy)]
+        if old_val != new_val:
+            changes.append(CellChange(layer_index, cx, cy, old_val, new_val))
+
+    if history is not None:
+        history.push(changes)
+    return changes
+
+
+def erase_autotile_cells(
+    map_data: dict[str, Any],
+    layer_index: int,
+    cells: Iterable[tuple[int, int]],
+    history: UndoRedoStack | None = None,
+) -> list[CellChange]:
+    """Apaga ``cells`` para ``EMPTY_TILE`` e recalcula vizinhos 8-vizinhos de autotile."""
+    layers = map_data["camadas"]
+    if not (0 <= layer_index < len(layers)):
+        raise IndexError(f"Índice de camada inválido: {layer_index}")
+    grid = layers[layer_index]["dados"]
+    height = len(grid)
+    width = len(grid[0]) if height else 0
+
+    valid_cells = list(
+        dict.fromkeys((cx, cy) for cx, cy in cells if 0 <= cx < width and 0 <= cy < height)
+    )
+    if not valid_cells:
+        return []
+
+    valid_set = set(valid_cells)
+    affected_set: set[tuple[int, int]] = set(valid_set)
+    for cx, cy in valid_cells:
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                nx, ny = cx + dx, cy + dy
+                if 0 <= nx < width and 0 <= ny < height:
+                    affected_set.add((nx, ny))
+
+    affected_cells = sorted(affected_set, key=lambda item: (item[1], item[0]))
+    previous_values = {(cx, cy): grid[cy][cx] for cx, cy in affected_cells}
+
+    # 1) Apaga todas as células alvo
+    for cx, cy in valid_cells:
+        grid[cy][cx] = EMPTY_TILE
+
+    # 2) Recalcula vizinhos de autotile afetados
+    for cx, cy in affected_cells:
+        if (cx, cy) in valid_set:
+            continue
+        c_idx = get_terrain_index(grid[cy][cx])
+        if c_idx is None:
+            continue
+        mask = compute_terrain_bitmask(grid, cx, cy, c_idx)
+        grid[cy][cx] = make_autotile_id(c_idx, mask)
+
+    changes: list[CellChange] = []
+    for cx, cy in affected_cells:
+        old_val = previous_values[(cx, cy)]
+        new_val = grid[cy][cx]
         if old_val != new_val:
             changes.append(CellChange(layer_index, cx, cy, old_val, new_val))
 

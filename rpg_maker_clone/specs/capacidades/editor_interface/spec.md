@@ -194,11 +194,23 @@ O sistema MUST oferecer uma opção/diálogo "Redimensionar Mapa" na janela prin
 - **THEN** as dimensões do mapa ativo e o canvas permanecem inalterados
 
 ### Requirement: Paleta de tileset vertical baseada em PNG com rolagem
-O sistema MUST exibir na paleta do editor (`TilesetPalette` e `AutotilePalette`) os recortes reais do PNG carregado em uma grade responsiva que calcula dinamicamente quantas colunas de tiles cabem na largura atual da barra lateral esquerda (ao abrir e ao redimensionar o `QSplitter` ou a janela), quebrando os tiles para baixo com rolagem exclusivamente vertical (`ScrollBarAlwaysOff` na horizontal, nunca expandindo horizontalmente), mantendo o mapeamento correto de `tile_id` para cada tile exibido.
+O sistema MUST exibir na barra lateral esquerda uma **paleta unificada** contínua combinando autotiles e tiles fixos em uma única grade responsiva com rolagem exclusivamente vertical (`ScrollBarAlwaysOff` na horizontal, nunca expandindo horizontalmente), calculando dinamicamente quantas colunas de tiles cabem na largura atual da barra lateral esquerda (ao abrir e ao redimensionar o `QSplitter` ou a janela). A paleta MUST exibir primeiro **1 ícone representante por terreno de autotile** (sem listar os 16/47 blocos internos repetidos do bitmask), emitindo `tile_id >= AUTOTILE_ID_BASE` ao clicar, e logo abaixo os **tiles fixos** (`0..N`) emitindo o ID comum ao clicar.
+
+#### Scenario: Paleta unificada exibe 1 representante por terreno seguido dos tiles fixos
+- **WHEN** o usuário abre o `EditorMainWindow` com `autotile_padrao.png` e `tileset_padrao.png` carregados
+- **THEN** a paleta unificada exibe exatamente 1 ícone por terreno de autotile no topo (sem repetir as 16/47 variantes do bitmask) e logo abaixo exibe os tiles fixos da folha de tileset, mantendo `horizontalScrollBarPolicy == ScrollBarAlwaysOff`
+
+#### Scenario: Clique em representante de autotile emite tile_id >= AUTOTILE_ID_BASE
+- **WHEN** o usuário clica em um ícone representante de terreno de autotile na paleta unificada
+- **THEN** o sinal de seleção emite um `tile_id >= AUTOTILE_ID_BASE` correspondente àquele terreno (`get_terrain_index(tile_id) == terrain_index`)
+
+#### Scenario: Clique em tile fixo emite ID comum
+- **WHEN** o usuário clica em um tile fixo na seção inferior da paleta unificada
+- **THEN** o sinal de seleção emite o `tile_id` comum (`0 <= tile_id < AUTOTILE_ID_BASE`)
 
 #### Scenario: Paleta responsiva sem rolagem horizontal ao redimensionar
 - **WHEN** o usuário redimensiona a largura da barra lateral esquerda via `QSplitter` ou redimensionamento da janela
-- **THEN** `TilesetPalette` e `AutotilePalette` mantêm a barra de rolagem horizontal desabilitada (`ScrollBarAlwaysOff`), recalculam dinamicamente o número de colunas conforme a largura disponível e quebram os tiles para baixo preservando a seleção correta de `tile_id`
+- **THEN** a paleta unificada mantém a barra de rolagem horizontal desabilitada (`ScrollBarAlwaysOff`), recalcula dinamicamente o número de colunas conforme a largura disponível e quebra os tiles para baixo preservando a seleção correta de `tile_id`
 
 #### Scenario: Carregamento e exibição de tileset PNG válido
 - **WHEN** o editor carrega um mapa cujo `tileset_id` aponta para um PNG válido com dimensões múltiplas de `tamanho_tile`
@@ -239,7 +251,15 @@ O sistema MUST oferecer a ferramenta **Seleção** para cópia e colagem retangu
 O sistema MUST exibir um minimapa com a visão geral das camadas visíveis do mapa inteiro e um retângulo indicando a área realmente visível da viewport do `QScrollArea` combinada ao zoom e pan do canvas.
 
 ### Requirement: Modo opcional de autotile ao pintar
-O sistema MUST oferecer paleta/seleção separada para a **folha de autotile infinita na vertical** (`autotile_path`) em **32×32** com transparência RGBA e, quando o modo de autotile estiver ativo, aplicar a lógica de autotile exclusivamente quando o tile selecionado pertencer à folha de autotile (`tile_id >= AUTOTILE_ID_BASE`), aplicando o bitmask isolado por terreno ao pintar com clique, arraste contínuo ou retângulo, sem puxar tiles vizinhos de outros tipos. Quando o modo `Autotile` estiver ligado e um tile comum (`0..31`) estiver selecionado, o canvas MUST pintar o tile comum diretamente sem cair na faixa legada `TERRAIN_BASE_TILE_IDS`.
+O sistema MUST permitir selecionar terrenos de autotile diretamente na seção superior da **paleta unificada** (sem exigir uma paleta separada), operando em **32×32** com transparência RGBA. Ao clicar em um representante de terreno (`tile_id >= AUTOTILE_ID_BASE`), a lógica de bitmask 8-vizinhos isolado por terreno continua sendo aplicada em cliques, arrastes, ferramentas geométricas em lote (`rectangle`, `circle`, `triangle`, `polygon`) e borracha (clique, arraste contínuo ou `Shift` + arraste retangular) com recálculo de vizinhos em uma única operação no `UndoRedoStack`. Quando um tile fixo (`0 <= tile_id < AUTOTILE_ID_BASE`) estiver selecionado, o canvas MUST pintar o tile comum diretamente sem cair na faixa legada `TERRAIN_BASE_TILE_IDS`.
+
+#### Scenario: Borracha com clique, arraste contínuo e Shift + retângulo recalcula vizinhos com undo único
+- **WHEN** o usuário apaga tiles de autotile no canvas usando a borracha (clique, arraste contínuo ou `Shift` + arraste retangular) e depois aciona `Ctrl+Z`
+- **THEN** os vizinhos ortogonais e diagonais afetados atualizam seus bitmasks imediatamente ao apagar, e um único `Ctrl+Z` restaura os tiles apagados e os bitmasks anteriores dos vizinhos
+
+#### Scenario: Ferramentas geométricas aplicam autotile em lote com undo único
+- **WHEN** o usuário ativa o modo `Autotile`, seleciona um terreno de autotile e desenha um retângulo, círculo, triângulo ou polígono no canvas
+- **THEN** toda a forma é rasterizada e conectada em lote (incluindo vizinhos adjacentes do mesmo terreno), o minimapa é sincronizado e um único `Ctrl+Z` reverte toda a operação
 
 #### Scenario: Paleta e autotile operam em 32×32 por padrão
 - **WHEN** o editor carrega um mapa novo padrão sem especificar `tamanho_tile`

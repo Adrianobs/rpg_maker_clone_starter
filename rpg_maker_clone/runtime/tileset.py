@@ -9,6 +9,7 @@ import pygame
 from core.autotile import (
     AUTOTILE_BLOCK_ROWS,
     AUTOTILE_COLS,
+    LEGACY_AUTOTILE_BLOCK_ROWS,
     get_autotile_cell_coords,
     get_autotile_mask,
     get_terrain_index,
@@ -94,6 +95,7 @@ class RuntimeTileset:
         self.autotile_spec = None
         self.autotile_surface = None
         self.autotile_is_fallback = True
+        self.autotile_is_legacy_16 = False
 
         file_path = self._resolve_path(path)
         if file_path is None:
@@ -108,11 +110,16 @@ class RuntimeTileset:
             spec = validate_tileset_dimensions(width, height, self.tile_size)
         except ValueError:
             return False
-        if (
-            spec.cols != AUTOTILE_COLS
-            or spec.rows < AUTOTILE_BLOCK_ROWS
-            or spec.rows % AUTOTILE_BLOCK_ROWS != 0
+        if spec.cols != AUTOTILE_COLS:
+            return False
+        if spec.rows >= AUTOTILE_BLOCK_ROWS and spec.rows % AUTOTILE_BLOCK_ROWS == 0:
+            self.autotile_is_legacy_16 = False
+        elif (
+            spec.rows >= LEGACY_AUTOTILE_BLOCK_ROWS
+            and spec.rows % LEGACY_AUTOTILE_BLOCK_ROWS == 0
         ):
+            self.autotile_is_legacy_16 = True
+        else:
             return False
 
         self.autotile_surface = loaded
@@ -139,7 +146,9 @@ class RuntimeTileset:
                 t_idx = get_terrain_index(tile_id)
                 mask = get_autotile_mask(tile_id)
                 if t_idx is not None and mask is not None:
-                    col, row = get_autotile_cell_coords(t_idx, mask)
+                    col, row = get_autotile_cell_coords(
+                        t_idx, mask, legacy_16=self.autotile_is_legacy_16
+                    )
                     if 0 <= col < self.autotile_spec.cols and 0 <= row < self.autotile_spec.rows:
                         ts = self.tile_size
                         sub = pygame.Surface((ts, ts), pygame.SRCALPHA)

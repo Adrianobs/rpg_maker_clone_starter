@@ -22,11 +22,10 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QScrollArea, QWidget
 
 from core.autotile import (
+    apply_autotile_batch,
     apply_autotile_brush,
-    compute_terrain_bitmask,
-    get_terrain_index,
+    erase_autotile_cells,
     is_autotile_id,
-    make_autotile_id,
 )
 from core.collision import COLLISION_BLOCK_ALL, normalize_collision_code
 from core.drawing_tools import (
@@ -37,7 +36,6 @@ from core.drawing_tools import (
     UndoRedoStack,
     apply_bucket,
     apply_circle,
-    apply_eraser,
     apply_pencil,
     apply_polygon,
     apply_rectangle,
@@ -45,6 +43,10 @@ from core.drawing_tools import (
     bresenham_line,
     copy_region,
     paste_region,
+    rasterize_circle,
+    rasterize_polygon,
+    rasterize_rectangle,
+    rasterize_triangle,
 )
 from core.map_data import DEFAULT_LAYER_SPECS, DEFAULT_TILE_SIZE
 from core.tileset import (
@@ -186,7 +188,7 @@ class MapCanvas(QWidget):
         self._pencil_stroke_map: dict[tuple[int, int, int], tuple[int, int]] = {}
         self._pencil_stroke_seen: set[Point] = set()
         self._is_erasing = False
-        self._eraser_stroke_changes: list[CellChange] = []
+        self._eraser_stroke_map: dict[tuple[int, int, int], tuple[int, int]] = {}
         self._eraser_stroke_seen: set[Point] = set()
         self._is_eraser_rect = False
         self._collision_stroke_map: dict[Point, tuple[int, int]] = {}
@@ -500,12 +502,21 @@ class MapCanvas(QWidget):
         self._pencil_stroke_map.clear()
         self._pencil_stroke_seen.clear()
 
+    def _record_eraser_changes(self, changes: list[CellChange]) -> None:
+        for ch in changes:
+            key = (ch.layer_index, ch.x, ch.y)
+            if key in self._eraser_stroke_map:
+                first_old, _ = self._eraser_stroke_map[key]
+                self._eraser_stroke_map[key] = (first_old, ch.new_value)
+            else:
+                self._eraser_stroke_map[key] = (ch.old_value, ch.new_value)
+
     def _clear_eraser_stroke(self) -> None:
         """Limpa o estado transitório do traço contínuo e do retângulo da borracha."""
         self._is_erasing = False
         self._is_eraser_rect = False
         self._last_drag_cell = None
-        self._eraser_stroke_changes.clear()
+        self._eraser_stroke_map.clear()
         self._eraser_stroke_seen.clear()
 
     def _update_shape_preview(self, end_cell: Point | None) -> None:
@@ -825,14 +836,24 @@ class MapCanvas(QWidget):
         if len(self._preview_points) < 3:
             return False
 
-        changes = apply_polygon(
-            self.map_data,
-            self.active_layer,
-            self._preview_points,
-            self.active_tile_id,
-            filled=self.filled,
-            history=self.history,
-        )
+        if self.autotile_enabled and is_autotile_id(self.active_tile_id):
+            cells = rasterize_polygon(self._preview_points, filled=self.filled)
+            changes = apply_autotile_batch(
+                self.map_data,
+                self.active_layer,
+                cells,
+                self.active_tile_id,
+                history=self.history,
+            )
+        else:
+            changes = apply_polygon(
+                self.map_data,
+                self.active_layer,
+                self._preview_points,
+                self.active_tile_id,
+                filled=self.filled,
+                history=self.history,
+            )
         self._preview_points.clear()
         self.preview_changed.emit([])
         if changes:
@@ -848,15 +869,6 @@ class MapCanvas(QWidget):
         y1: int,
     ) -> list[CellChange]:
         """Preenche um retângulo recalculando bitmasks isolados por terreno em lote único."""
-        layers = self.map_data.get("camadas", [])
-        if not (0 <= self.active_layer < len(layers)):
-            return []
-        grid = layers[self.active_layer]["dados"]
-        height = len(grid)
-        width = len(grid[0]) if height else 0
-        if width <= 0 or height <= 0:
-            return []
-
         tile_id = self.active_tile_id
         if not is_autotile_id(tile_id):
             return apply_rectangle(
@@ -870,63 +882,14 @@ class MapCanvas(QWidget):
                 filled=self.filled,
                 history=self.history,
             )
-
-        min_x, max_x = sorted((x0, x1))
-        min_y, max_y = sorted((y0, y1))
-        rect_cells: list[Point] = []
-        if self.filled:
-            for y in range(max(0, min_y), min(height, max_y + 1)):
-                for x in range(max(0, min_x), min(width, max_x + 1)):
-                    rect_cells.append((x, y))
-        else:
-            seen_border: set[Point] = set()
-            for x in range(max(0, min_x), min(width, max_x + 1)):
-                for y in (min_y, max_y):
-                    if 0 <= y < height and (x, y) not in seen_border:
-                        seen_border.add((x, y))
-                        rect_cells.append((x, y))
-            for y in range(max(0, min_y + 1), min(height, max_y)):
-                for x in (min_x, max_x):
-                    if 0 <= x < width and (x, y) not in seen_border:
-                        seen_border.add((x, y))
-                        rect_cells.append((x, y))
-
-        if not rect_cells:
-            return []
-
-        rect_set = set(rect_cells)
-        affected_seen: set[Point] = set()
-        affected_cells: list[Point] = []
-        for cx, cy in rect_cells:
-            for nx, ny in ((cx, cy), (cx, cy - 1), (cx + 1, cy), (cx, cy + 1), (cx - 1, cy)):
-                if 0 <= nx < width and 0 <= ny < height and (nx, ny) not in affected_seen:
-                    affected_seen.add((nx, ny))
-                    affected_cells.append((nx, ny))
-
-        previous_values = {(cx, cy): grid[cy][cx] for cx, cy in affected_cells}
-        new_values: dict[Point, int] = {}
-
-        target_idx = get_terrain_index(tile_id)
-        assert target_idx is not None
-        for cx, cy in rect_cells:
-            grid[cy][cx] = make_autotile_id(target_idx, 0)
-        for cx, cy in affected_cells:
-            c_idx = target_idx if (cx, cy) in rect_set else get_terrain_index(grid[cy][cx])
-            if c_idx is None:
-                continue
-            mask = compute_terrain_bitmask(grid, cx, cy, c_idx)
-            new_values[(cx, cy)] = make_autotile_id(c_idx, mask)
-
-        changes: list[CellChange] = []
-        for (cx, cy), new_val in new_values.items():
-            old_val = previous_values[(cx, cy)]
-            grid[cy][cx] = new_val
-            if old_val != new_val:
-                changes.append(CellChange(self.active_layer, cx, cy, old_val, new_val))
-
-        if changes:
-            self.history.push(changes)
-        return changes
+        cells = rasterize_rectangle(x0, y0, x1, y1, filled=self.filled)
+        return apply_autotile_batch(
+            self.map_data,
+            self.active_layer,
+            cells,
+            tile_id,
+            history=self.history,
+        )
 
     def _paint_single_pencil_cell(self, gx: int, gy: int) -> list[CellChange]:
         if self.autotile_enabled and is_autotile_id(self.active_tile_id):
@@ -1104,17 +1067,16 @@ class MapCanvas(QWidget):
             else:
                 self._is_erasing = True
                 self._last_drag_cell = cell
-                self._eraser_stroke_changes.clear()
+                self._eraser_stroke_map.clear()
                 self._eraser_stroke_seen = {cell}
-                changes = apply_eraser(
+                changes = erase_autotile_cells(
                     self.map_data,
                     self.active_layer,
-                    gx,
-                    gy,
+                    [(gx, gy)],
                     history=None,
                 )
                 if changes:
-                    self._eraser_stroke_changes.extend(changes)
+                    self._record_eraser_changes(changes)
                     self.map_changed.emit()
         elif self.tool == "bucket":
             if apply_bucket(
@@ -1134,16 +1096,26 @@ class MapCanvas(QWidget):
             self.preview_changed.emit(self.preview_points)
             if len(self._preview_points) == 3:
                 p1, p2, p3 = self._preview_points
-                changes = apply_triangle(
-                    self.map_data,
-                    self.active_layer,
-                    p1,
-                    p2,
-                    p3,
-                    self.active_tile_id,
-                    filled=self.filled,
-                    history=self.history,
-                )
+                if self.autotile_enabled and is_autotile_id(self.active_tile_id):
+                    cells = rasterize_triangle(p1, p2, p3, filled=self.filled)
+                    changes = apply_autotile_batch(
+                        self.map_data,
+                        self.active_layer,
+                        cells,
+                        self.active_tile_id,
+                        history=self.history,
+                    )
+                else:
+                    changes = apply_triangle(
+                        self.map_data,
+                        self.active_layer,
+                        p1,
+                        p2,
+                        p3,
+                        self.active_tile_id,
+                        filled=self.filled,
+                        history=self.history,
+                    )
                 self._preview_points.clear()
                 self.preview_changed.emit([])
                 if changes:
@@ -1258,24 +1230,23 @@ class MapCanvas(QWidget):
                     else [self._hover_cell]
                 )
                 self._last_drag_cell = self._hover_cell
-                changed_any = False
+                new_cells: list[Point] = []
                 for cx, cy in line_cells:
                     if (cx, cy) in self._eraser_stroke_seen:
                         continue
                     self._eraser_stroke_seen.add((cx, cy))
-                    changes = apply_eraser(
+                    new_cells.append((cx, cy))
+                if new_cells:
+                    changes = erase_autotile_cells(
                         self.map_data,
                         self.active_layer,
-                        cx,
-                        cy,
+                        new_cells,
                         history=None,
                     )
                     if changes:
-                        self._eraser_stroke_changes.extend(changes)
-                        changed_any = True
-                if changed_any:
-                    self.map_changed.emit()
-                    self.update()
+                        self._record_eraser_changes(changes)
+                        self.map_changed.emit()
+                        self.update()
             return
 
         if self._drag_start is not None and (
@@ -1333,8 +1304,14 @@ class MapCanvas(QWidget):
                 if col_batch:
                     self.history.push(col_batch)
                 self._collision_stroke_map.clear()
-            elif self._eraser_stroke_changes:
-                self.history.push(self._eraser_stroke_changes)
+            elif self._eraser_stroke_map:
+                eraser_batch = [
+                    CellChange(layer_idx, x, y, old_v, new_v)
+                    for (layer_idx, x, y), (old_v, new_v) in self._eraser_stroke_map.items()
+                    if old_v != new_v
+                ]
+                if eraser_batch:
+                    self.history.push(eraser_batch)
             self._clear_eraser_stroke()
             self.update()
             return
@@ -1403,15 +1380,11 @@ class MapCanvas(QWidget):
         x1, y1 = end_cell
         changes: list[CellChange] = []
         if self.tool == "eraser" and is_eraser_rect:
-            changes = apply_rectangle(
+            rect_cells = rasterize_rectangle(x0, y0, x1, y1, filled=True)
+            changes = erase_autotile_cells(
                 self.map_data,
                 self.active_layer,
-                x0,
-                y0,
-                x1,
-                y1,
-                EMPTY_TILE,
-                filled=True,
+                rect_cells,
                 history=self.history,
             )
         elif self.tool == "rectangle":
@@ -1431,16 +1404,26 @@ class MapCanvas(QWidget):
                 )
         elif self.tool == "circle":
             radius = round(math.hypot(x1 - x0, y1 - y0))
-            changes = apply_circle(
-                self.map_data,
-                self.active_layer,
-                x0,
-                y0,
-                radius,
-                self.active_tile_id,
-                filled=self.filled,
-                history=self.history,
-            )
+            if self.autotile_enabled and is_autotile_id(self.active_tile_id):
+                cells = rasterize_circle(x0, y0, radius, filled=self.filled)
+                changes = apply_autotile_batch(
+                    self.map_data,
+                    self.active_layer,
+                    cells,
+                    self.active_tile_id,
+                    history=self.history,
+                )
+            else:
+                changes = apply_circle(
+                    self.map_data,
+                    self.active_layer,
+                    x0,
+                    y0,
+                    radius,
+                    self.active_tile_id,
+                    filled=self.filled,
+                    history=self.history,
+                )
 
         if changes:
             self.map_changed.emit()

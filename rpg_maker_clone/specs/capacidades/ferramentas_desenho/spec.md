@@ -42,3 +42,20 @@ O sistema MUST fornecer em `core/` lógica pura para calcular o bitmask de vizin
 #### Scenario: Bitmask de tile isolado e tile cercado
 - **WHEN** o cálculo de autotile é executado para um tile sem vizinhos do mesmo terreno e para um tile cercado nas direções ortogonais
 - **THEN** a função retorna bitmasks distintos correspondentes às variantes de tile isolado e de preenchimento central
+
+### Requirement: Recálculo em lote de autotile para formas geométricas e borracha
+O sistema MUST fornecer em `core/autotile.py` operações puras para:
+1. **Remoção com recálculo de vizinhos:** ao apagar uma ou mais células (clique, traço contínuo ou retângulo), atualizar os bitmasks de todos os vizinhos ortogonais e diagonais de autotile afetados.
+2. **Rasterização em lote para formas geométricas:** ao preencher conjuntos de células gerados por `rectangle`, `circle`, `triangle` ou `polygon` com autotile, gravar primeiro todas as células da forma na matriz e somente depois recalcular os bitmasks de todas as células da forma e seus vizinhos afetados, retornando todas as alterações para agrupamento em uma única operação no `UndoRedoStack`.
+
+#### Scenario: Remoção de tile de autotile recalcula vizinhos ortogonais e diagonais
+- **WHEN** uma célula central de um bloco 3×3 de autotile é apagada para `-1`
+- **THEN** todos os 8 vizinhos (ortogonais e diagonais) do mesmo terreno têm seus bitmasks recalculados para refletir a ausência do centro
+
+#### Scenario: Rasterização em lote de forma geométrica evita bordas internas isoladas
+- **WHEN** um retângulo ou círculo de autotile é aplicado em lote sobre uma região vazia
+- **THEN** os tiles internos da forma recebem bitmask de preenchimento interno e os tiles da borda recebem bitmasks coerentes com a forma completa, sem aspecto de cliques isolados
+
+#### Scenario: Desfazer operação em lote reverte forma e vizinhos
+- **WHEN** uma operação de borracha ou forma geométrica com autotile é aplicada ao lado de tiles existentes e o usuário aciona desfazer
+- **THEN** tanto as células desenhadas/apagadas quanto todos os vizinhos recalculados retornam exatamente aos seus valores anteriores

@@ -71,10 +71,6 @@ def test_responsive_tileset_and_autotile_palettes_without_horizontal_scroll(qtbo
         == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
     )
     assert (
-        window.autotile_palette.horizontalScrollBarPolicy()
-        == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-    )
-    assert (
         window.collision_palette.scroll.horizontalScrollBarPolicy()
         == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
     )
@@ -86,9 +82,10 @@ def test_responsive_tileset_and_autotile_palettes_without_horizontal_scroll(qtbo
     assert narrow_cols < 8
     assert window.tileset_palette.grid.width() <= window.tileset_palette.viewport().width()
 
-    # Clique real no tile_id = 11 na grade estreita preserva o mapeamento lógico do tile
+    # Clique real no tile fixo 11 na grade estreita preserva o mapeamento lógico do tile
     ts = window.canvas.tile_size
-    tile_col, tile_row = 11 % narrow_cols, 11 // narrow_cols
+    slot_idx = window.tileset_palette.autotile_count + 11
+    tile_col, tile_row = slot_idx % narrow_cols, slot_idx // narrow_cols
     qtbot.mouseClick(
         window.tileset_palette.grid,
         Qt.MouseButton.LeftButton,

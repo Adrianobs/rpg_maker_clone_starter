@@ -281,18 +281,14 @@ def apply_bucket(
     return _apply_cells(map_data, layer_index, cells, tile_id, history=history)
 
 
-def apply_rectangle(
-    map_data: dict[str, Any],
-    layer_index: int,
+def rasterize_rectangle(
     x0: int,
     y0: int,
     x1: int,
     y1: int,
-    tile_id: int,
     filled: bool = True,
-    history: UndoRedoStack | None = None,
-) -> list[CellChange]:
-    """Desenha um retângulo preenchido ou apenas a borda."""
+) -> list[Point]:
+    """Retorna as células rasterizadas de um retângulo preenchido ou apenas borda."""
     min_x, max_x = sorted((x0, x1))
     min_y, max_y = sorted((y0, y1))
 
@@ -308,21 +304,32 @@ def apply_rectangle(
         for y in range(min_y + 1, max_y):
             cells.append((min_x, y))
             cells.append((max_x, y))
+    return cells
 
-    return _apply_cells(map_data, layer_index, cells, tile_id, history=history)
 
-
-def apply_circle(
+def apply_rectangle(
     map_data: dict[str, Any],
     layer_index: int,
-    center_x: int,
-    center_y: int,
-    radius: int,
+    x0: int,
+    y0: int,
+    x1: int,
+    y1: int,
     tile_id: int,
     filled: bool = True,
     history: UndoRedoStack | None = None,
 ) -> list[CellChange]:
-    """Desenha um círculo preenchido ou apenas a borda."""
+    """Desenha um retângulo preenchido ou apenas a borda."""
+    cells = rasterize_rectangle(x0, y0, x1, y1, filled=filled)
+    return _apply_cells(map_data, layer_index, cells, tile_id, history=history)
+
+
+def rasterize_circle(
+    center_x: int,
+    center_y: int,
+    radius: int,
+    filled: bool = True,
+) -> list[Point]:
+    """Retorna as células rasterizadas de um círculo preenchido ou apenas borda."""
     if radius < 0:
         raise ValueError("O raio do círculo deve ser >= 0.")
 
@@ -356,19 +363,29 @@ def apply_circle(
             else:
                 x -= 1
                 err += 2 * (y - x + 1)
+    return cells
 
-    return _apply_cells(map_data, layer_index, cells, tile_id, history=history)
 
-
-def apply_polygon(
+def apply_circle(
     map_data: dict[str, Any],
     layer_index: int,
-    vertices: Sequence[Point],
+    center_x: int,
+    center_y: int,
+    radius: int,
     tile_id: int,
     filled: bool = True,
     history: UndoRedoStack | None = None,
 ) -> list[CellChange]:
-    """Desenha um polígono livre fechado a partir de uma lista de vértices."""
+    """Desenha um círculo preenchido ou apenas a borda."""
+    cells = rasterize_circle(center_x, center_y, radius, filled=filled)
+    return _apply_cells(map_data, layer_index, cells, tile_id, history=history)
+
+
+def rasterize_polygon(
+    vertices: Sequence[Point],
+    filled: bool = True,
+) -> list[Point]:
+    """Retorna as células rasterizadas de um polígono fechado."""
     if len(vertices) < 3:
         raise ValueError("Um polígono precisa de pelo menos 3 vértices.")
 
@@ -386,8 +403,30 @@ def apply_polygon(
             for x in range(min(xs), max(xs) + 1):
                 if _point_in_polygon(x, y, vertices):
                     cells.append((x, y))
+    return cells
 
+
+def apply_polygon(
+    map_data: dict[str, Any],
+    layer_index: int,
+    vertices: Sequence[Point],
+    tile_id: int,
+    filled: bool = True,
+    history: UndoRedoStack | None = None,
+) -> list[CellChange]:
+    """Desenha um polígono livre fechado a partir de uma lista de vértices."""
+    cells = rasterize_polygon(vertices, filled=filled)
     return _apply_cells(map_data, layer_index, cells, tile_id, history=history)
+
+
+def rasterize_triangle(
+    p1: Point,
+    p2: Point,
+    p3: Point,
+    filled: bool = True,
+) -> list[Point]:
+    """Retorna as células rasterizadas de um triângulo."""
+    return rasterize_polygon([p1, p2, p3], filled=filled)
 
 
 def apply_triangle(

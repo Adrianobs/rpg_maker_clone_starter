@@ -123,7 +123,7 @@ Registro de próximas mudanças planejadas em formato flexível (intenção e es
 
 ---
 
-## 16. 022-motor-autotile-e-ferramentas
+## 16. 022-motor-autotile-e-ferramentas (Concluído)
 - **Tipo / Capacidades:** `MODIFIED` em `core_dados` + `ferramentas_desenho` + `editor_interface`
 - **Borracha recalculando vizinhos:** Ao apagar um tile de autotile com a borracha, recalcular automaticamente o bitmask dos vizinhos ortogonais e diagonais afetados.
 - **Ferramentas de forma em lote:** Nas ferramentas geométricas (círculo, retângulo, triângulo, polígono), rasterizar todos os tiles da forma primeiro e depois recalcular o bitmask de todos os tiles desenhados e seus vizinhos, evitando visual de "vários cliques isolados".
@@ -131,7 +131,7 @@ Registro de próximas mudanças planejadas em formato flexível (intenção e es
 
 ---
 
-## 17. 023-paleta-unificada-e-gerador-autotiles
+## 17. 023-paleta-unificada-e-gerador-autotiles (Concluído)
 - **Tipo / Capacidades:** `MODIFIED` em `editor_interface` + `core_dados` + `assets/`
 - **Paleta unificada (Autotiles primeiro, Fixos depois):** Unificar a seleção de autotiles e tiles comuns em uma única paleta contínua: exibir primeiro **1 ícone representante por terreno de autotile** (sem listar os 16 blocos internos repetidos do bitmask) e, logo abaixo, os tiles fixos.
 - **Reorganização do gerador Python (`scripts/generate_default_tileset.py`):** Concentrar na folha de autotile os terrenos e vegetações que se beneficiam de conexão/variação (grama, água, areia, terra, estradas, paredes, telhados, árvores, arbustos, flores), deixando nos tiles fixos apenas objetos únicos (portas, baús, janelas, móveis, chaminés e decorações pontuais), tudo em PNG RGBA com transparência real.

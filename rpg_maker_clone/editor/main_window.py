@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.autotile import get_terrain_index, is_autotile_id, make_autotile_id
+from core.autotile import is_autotile_id, make_autotile_id
 from core.map_data import DEFAULT_TILE_SIZE, create_map, resize_map, save_map
 from core.project_data import (
     add_map_node,
@@ -51,7 +51,7 @@ from editor.map_canvas import MapCanvas
 from editor.map_config_dialog import MapConfigDialog
 from editor.map_tree_panel import MapTreePanel
 from editor.minimap import MinimapWidget
-from editor.tileset_palette import AutotilePalette, TilesetPalette
+from editor.tileset_palette import TilesetPalette
 from editor.variables_dialog import VariablesDialog
 
 TOOL_LABELS: tuple[tuple[str, str], ...] = (
@@ -99,7 +99,7 @@ class EditorMainWindow(QMainWindow):
         self.layer_panel.opacity_changed.connect(self._on_layer_opacity_changed)
         self.layer_panel.lock_changed.connect(self._on_layer_lock_changed)
 
-        # Paleta de tileset e autotile (barra lateral esquerda)
+        # Paleta unificada de autotiles e tiles fixos (barra lateral esquerda)
         self.palette_panel = QWidget()
         palette_layout = QVBoxLayout(self.palette_panel)
         palette_layout.setContentsMargins(6, 6, 6, 6)
@@ -108,15 +108,10 @@ class EditorMainWindow(QMainWindow):
         self.tileset_palette = TilesetPalette(
             tile_size=self.canvas.tile_size,
             tileset_path=tileset_path,
-            parent=self.palette_panel,
-        )
-        self.tileset_palette.tile_selected.connect(self.canvas.set_active_tile_id)
-        self.autotile_palette = AutotilePalette(
-            tile_size=self.canvas.tile_size,
             autotile_path=autotile_path,
             parent=self.palette_panel,
         )
-        self.autotile_palette.tile_selected.connect(self.canvas.set_active_tile_id)
+        self.tileset_palette.tile_selected.connect(self._on_palette_tile_selected)
         self.canvas.tile_picked.connect(self._on_canvas_tile_picked)
         self.canvas.set_tileset_path(tileset_path)
         self.canvas.set_autotile_path(autotile_path)
@@ -129,7 +124,6 @@ class EditorMainWindow(QMainWindow):
             self.canvas.set_active_collision_code
         )
         palette_layout.addWidget(self.tileset_palette)
-        palette_layout.addWidget(self.autotile_palette)
         palette_layout.addWidget(self.collision_palette)
         self._sync_palette_visibility()
         self.palette_panel.setMinimumWidth(180)
@@ -262,8 +256,6 @@ class EditorMainWindow(QMainWindow):
             self.map_tree_panel.tree,
             self.tileset_palette,
             self.tileset_palette.grid,
-            self.autotile_palette,
-            self.autotile_palette.grid,
             self.canvas_scroll,
         ):
             widget.installEventFilter(self)
@@ -698,32 +690,31 @@ class EditorMainWindow(QMainWindow):
 
     def _sync_palette_visibility(self) -> None:
         show_collision = self.canvas.collision_mode
-        show_autotile = (not show_collision) and self.canvas.autotile_enabled
-        show_tileset = (not show_collision) and (not self.canvas.autotile_enabled)
         self.collision_palette.setVisible(show_collision)
-        self.autotile_palette.setVisible(show_autotile)
-        self.tileset_palette.setVisible(show_tileset)
+        self.tileset_palette.setVisible(not show_collision)
+
+    def _on_palette_tile_selected(self, tile_id: int) -> None:
+        self.canvas.set_active_tile_id(tile_id)
+        self.canvas.set_autotile_enabled(is_autotile_id(tile_id))
 
     def _on_canvas_tile_picked(self, tile_id: int) -> None:
-        if is_autotile_id(tile_id):
-            self.autotile_palette.select_tile(tile_id)
-        else:
-            self.tileset_palette.select_tile(tile_id)
+        self.tileset_palette.select_tile(tile_id)
 
     def _on_autotile_mode_changed(self, enabled: bool) -> None:
         if hasattr(self, "autotile_action"):
             with QSignalBlocker(self.autotile_action):
                 self.autotile_action.setChecked(enabled)
-        if hasattr(self, "autotile_palette") and hasattr(self, "tileset_palette"):
+        if hasattr(self, "tileset_palette"):
             self._sync_palette_visibility()
             if enabled:
                 if (
                     not is_autotile_id(self.canvas.active_tile_id)
-                    and not self.autotile_palette.is_fallback
+                    and not self.tileset_palette.is_autotile_fallback
+                    and self.tileset_palette.autotile_count > 0
                 ):
-                    self.canvas.set_active_tile_id(self.autotile_palette.selected_tile_id)
+                    self.tileset_palette.select_tile(make_autotile_id(0, 0))
             elif is_autotile_id(self.canvas.active_tile_id):
-                self.canvas.set_active_tile_id(self.tileset_palette.selected_tile_id)
+                self.tileset_palette.select_tile(0)
         self._update_inspector()
 
     def _on_collision_mode_changed(self, enabled: bool) -> None:
@@ -828,29 +819,22 @@ class EditorMainWindow(QMainWindow):
         return self.canvas.map_data
 
     def _apply_tileset_for_map(self, map_data: dict[str, Any]) -> None:
-        """Recarrega as paletas e o canvas com os PNGs de tileset e autotile do mapa."""
+        """Recarrega a paleta unificada e o canvas com os PNGs de tileset e autotile do mapa."""
         tileset_path = self._resolve_tileset_path_for_map(map_data)
         self.tileset_palette.load_tileset(tileset_path, tile_size=self.canvas.tile_size)
         self.canvas.set_tileset_path(tileset_path)
 
         autotile_path = self._resolve_autotile_path_for_map(map_data)
-        self.autotile_palette.load_autotile(autotile_path, tile_size=self.canvas.tile_size)
+        self.tileset_palette.load_autotile(autotile_path, tile_size=self.canvas.tile_size)
         self.canvas.set_autotile_path(autotile_path)
         self._applied_tileset_key = self._tileset_key_for_map(map_data)
 
-        if self.autotile_palette.cache.terrain_count > 0:
-            selected_terrain = get_terrain_index(self.autotile_palette.selected_tile_id)
-            if (
-                selected_terrain is None
-                or selected_terrain < 0
-                or selected_terrain >= self.autotile_palette.cache.terrain_count
-            ):
-                self.autotile_palette.select_tile(make_autotile_id(0, 0))
-
-        if self.canvas.autotile_enabled and not self.autotile_palette.is_fallback:
-            self.canvas.set_active_tile_id(self.autotile_palette.selected_tile_id)
+        if self.tileset_palette.grid.index_of_tile_id(self.tileset_palette.selected_tile_id) is None:
+            fallback_id = make_autotile_id(0, 0) if self.tileset_palette.autotile_count > 0 else 0
+            self.tileset_palette.select_tile(fallback_id)
         else:
             self.canvas.set_active_tile_id(self.tileset_palette.selected_tile_id)
+            self.canvas.set_autotile_enabled(is_autotile_id(self.tileset_palette.selected_tile_id))
         self.minimap.update()
 
     def _next_map_id(self) -> str:

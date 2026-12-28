@@ -10,7 +10,11 @@ from core.autotile import (
     AUTOTILE_ID_BASE,
     BIT_EAST,
     BIT_NORTH,
+    BIT_NORTHEAST,
+    BIT_NORTHWEST,
     BIT_SOUTH,
+    BIT_SOUTHEAST,
+    BIT_SOUTHWEST,
     BIT_WEST,
     get_autotile_mask,
     make_autotile_id,
@@ -61,11 +65,13 @@ def test_editor_loads_default_png_for_create_map_and_paints_via_mouse_click(
     assert window.canvas.tileset_cache.is_fallback is False
 
     ts = window.canvas.tile_size
-    # Clica com mouse real no tile (col=3, row=1 -> tile_id = 1 * 8 + 3 = 11) na paleta
+    # Clica com mouse real no tile fixo 11 na paleta unificada
+    cols = window.tileset_palette.display_cols
+    slot_11 = window.tileset_palette.autotile_count + 11
     qtbot.mouseClick(
         window.tileset_palette.grid,
         Qt.MouseButton.LeftButton,
-        pos=QPoint(3 * ts + ts // 2, 1 * ts + ts // 2),
+        pos=_cell_center(ts, slot_11 % cols, slot_11 // cols),
     )
     assert window.tileset_palette.selected_tile_id == 11
     assert window.canvas.active_tile_id == 11
@@ -106,33 +112,21 @@ def test_autotile_palette_integrated_paint_drag_rect_rgba_and_sync(
 
     assert window.canvas.tile_size == DEFAULT_TILE_SIZE
     assert window.tileset_palette.isVisible() is True
-    assert window.autotile_palette.isVisible() is False
     assert window.collision_palette.isVisible() is False
-    assert window.autotile_palette.is_fallback is False
+    assert window.tileset_palette.is_autotile_fallback is False
     assert window.canvas.tileset_cache.autotile_cache.is_fallback is False
-    assert window.autotile_palette.cache.terrain_count >= 4
+    assert window.tileset_palette.autotile_count >= 10
 
-    # Ativar Autotile exibe a AutotilePalette integrada na barra esquerda com rolagem vertical
-    window.autotile_action.trigger()
-    qtbot.wait(20)
-    assert window.canvas.autotile_enabled is True
-    assert window.autotile_palette.isVisible() is True
-    assert window.tileset_palette.isVisible() is False
-    assert window.collision_palette.isVisible() is False
-    assert window.autotile_palette.verticalScrollBar().maximum() > 0
-
-    # Modo Editar Colisão sobrepõe a AutotilePalette e restaura ao sair
+    # Modo Editar Colisão sobrepõe a paleta unificada e restaura ao sair
     window.collision_mode_action.trigger()
     qtbot.wait(20)
     assert window.collision_palette.isVisible() is True
-    assert window.autotile_palette.isVisible() is False
     assert window.tileset_palette.isVisible() is False
 
     window.collision_mode_action.trigger()
     qtbot.wait(20)
     assert window.collision_palette.isVisible() is False
-    assert window.autotile_palette.isVisible() is True
-    assert window.tileset_palette.isVisible() is False
+    assert window.tileset_palette.isVisible() is True
 
     # Verifica transparência RGBA preservada na variante isolada
     iso_pm = window.canvas.tileset_cache.get_tile_pixmap(make_autotile_id(0, 0))
@@ -140,27 +134,29 @@ def test_autotile_palette_integrated_paint_drag_rect_rgba_and_sync(
     assert iso_pm.toImage().pixelColor(0, 0).alpha() == 0
 
     ts = window.canvas.tile_size
+    palette_cols = window.tileset_palette.display_cols
 
-    # 1) Clique simples com terreno 0 (bloco superior, row=0) na AutotilePalette real
+    # 1) Clique simples com representante do terreno 0 (slot 0) na paleta unificada
     qtbot.mouseClick(
-        window.autotile_palette.grid,
+        window.tileset_palette.grid,
         Qt.MouseButton.LeftButton,
         pos=_cell_center(ts, 0, 0),
     )
-    assert window.autotile_palette.selected_tile_id >= AUTOTILE_ID_BASE
-    assert window.autotile_palette.selected_tile_id == make_autotile_id(0, 0)
+    assert window.canvas.autotile_enabled is True
+    assert window.tileset_palette.selected_tile_id >= AUTOTILE_ID_BASE
+    assert window.tileset_palette.selected_tile_id == make_autotile_id(0, 0)
     assert window.canvas.active_tile_id == make_autotile_id(0, 0)
 
     qtbot.mouseClick(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 1, 1))
     qtbot.mouseClick(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 1, 2))
 
-    # 2) Arraste contínuo com terreno 1 (bloco 1, row=4) encostando no terreno 0
+    # 2) Arraste contínuo com representante do terreno 1 (slot 1) encostando no terreno 0
     qtbot.mouseClick(
-        window.autotile_palette.grid,
+        window.tileset_palette.grid,
         Qt.MouseButton.LeftButton,
-        pos=_cell_center(ts, 0, 4),
+        pos=_cell_center(ts, 1 % palette_cols, 1 // palette_cols),
     )
-    assert window.autotile_palette.selected_tile_id == make_autotile_id(1, 0)
+    assert window.tileset_palette.selected_tile_id == make_autotile_id(1, 0)
     assert window.canvas.active_tile_id == make_autotile_id(1, 0)
 
     qtbot.mousePress(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 2, 1))
@@ -173,26 +169,26 @@ def test_autotile_palette_integrated_paint_drag_rect_rgba_and_sync(
     assert get_autotile_mask(layer0[1][2]) == BIT_SOUTH
     assert get_autotile_mask(layer0[2][2]) == BIT_NORTH
 
-    # 3) Ferramenta Retângulo com terreno 2 (bloco 2, row=8) encostando no terreno 1
+    # 3) Ferramenta Retângulo com representante do terreno 2 (slot 2) encostando no terreno 1
     window.tool_actions["rectangle"].trigger()
     assert window.canvas.tool == "rectangle"
     qtbot.mouseClick(
-        window.autotile_palette.grid,
+        window.tileset_palette.grid,
         Qt.MouseButton.LeftButton,
-        pos=_cell_center(ts, 0, 8),
+        pos=_cell_center(ts, 2 % palette_cols, 2 // palette_cols),
     )
-    assert window.autotile_palette.selected_tile_id == make_autotile_id(2, 0)
+    assert window.tileset_palette.selected_tile_id == make_autotile_id(2, 0)
     assert window.canvas.active_tile_id == make_autotile_id(2, 0)
 
     qtbot.mousePress(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 3, 1))
     qtbot.mouseMove(window.canvas, pos=_cell_center(ts, 4, 2))
     qtbot.mouseRelease(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 4, 2))
 
-    # Retângulo 2x2 de terreno 2 forma bordas internas perfeitas sem puxar terreno 1 à esquerda
-    assert layer0[1][3] == make_autotile_id(2, BIT_EAST | BIT_SOUTH)
-    assert layer0[1][4] == make_autotile_id(2, BIT_WEST | BIT_SOUTH)
-    assert layer0[2][3] == make_autotile_id(2, BIT_NORTH | BIT_EAST)
-    assert layer0[2][4] == make_autotile_id(2, BIT_NORTH | BIT_WEST)
+    # Retângulo 2x2 de terreno 2 forma bordas internas perfeitas (8-vizinhos) sem puxar terreno 1
+    assert layer0[1][3] == make_autotile_id(2, BIT_EAST | BIT_SOUTH | BIT_SOUTHEAST)
+    assert layer0[1][4] == make_autotile_id(2, BIT_WEST | BIT_SOUTH | BIT_SOUTHWEST)
+    assert layer0[2][3] == make_autotile_id(2, BIT_NORTH | BIT_EAST | BIT_NORTHEAST)
+    assert layer0[2][4] == make_autotile_id(2, BIT_NORTH | BIT_WEST | BIT_NORTHWEST)
     # Vizinhos de terreno 1 permanecem isolados
     assert layer0[1][2] == make_autotile_id(1, BIT_SOUTH)
     assert layer0[2][2] == make_autotile_id(1, BIT_NORTH)
@@ -209,49 +205,52 @@ def test_autotile_palette_integrated_paint_drag_rect_rgba_and_sync(
     assert layer0[1][2] == make_autotile_id(1, BIT_SOUTH)
     assert layer0[2][2] == make_autotile_id(1, BIT_NORTH)
 
-    # 4) Renderização RGBA de camada superior (baú/sobreposição linha 3) sobre camada inferior
-    window.autotile_action.trigger()
+    # 4) Renderização RGBA de camada superior (objeto único RGBA) sobre camada inferior (grama autotile)
     window.tool_actions["pencil"].trigger()
     qtbot.wait(20)
     assert window.tileset_palette.isVisible() is True
-    assert window.autotile_palette.isVisible() is False
 
-    # Pinta piso de grama (tile_id=0) na camada 0 em (0, 0)
+    # Pinta piso de grama (autotile terreno 0, slot 0) na camada 0 em (0, 0)
     qtbot.mouseClick(
         window.tileset_palette.grid,
         Qt.MouseButton.LeftButton,
         pos=_cell_center(ts, 0, 0),
     )
     qtbot.mouseClick(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 0, 0))
+    grass_tile_id = window.canvas.map_data["camadas"][0]["dados"][0][0]
+    assert grass_tile_id >= AUTOTILE_ID_BASE
 
-    # Seleciona camada 1 via clique real na barra de 7 ícones do LayerPanel e pinta tile RGBA (id=25)
+    # Seleciona camada 1 via clique real na barra de 7 ícones do LayerPanel e pinta tile fixo 25
     qtbot.mouseClick(window.layer_panel.layer_buttons[1], Qt.MouseButton.LeftButton)
     assert window.canvas.active_layer == 1
 
     palette_cols = window.tileset_palette.display_cols
-    chest_col, chest_row = 25 % palette_cols, 25 // palette_cols
+    slot_25 = window.tileset_palette.autotile_count + 25
+    chest_col, chest_row = slot_25 % palette_cols, slot_25 // palette_cols
     qtbot.mouseClick(
         window.tileset_palette.grid,
         Qt.MouseButton.LeftButton,
         pos=_cell_center(ts, chest_col, chest_row),
     )
     assert window.tileset_palette.selected_tile_id == 25
+    assert window.canvas.autotile_enabled is False
     qtbot.mouseClick(window.canvas, Qt.MouseButton.LeftButton, pos=_cell_center(ts, 0, 0))
-    assert window.canvas.map_data["camadas"][0]["dados"][0][0] == 0
+    assert window.canvas.map_data["camadas"][0]["dados"][0][0] == grass_tile_id
     assert window.canvas.map_data["camadas"][1]["dados"][0][0] == 25
 
-    grass_pm = window.canvas.tileset_cache.get_tile_pixmap(0)
+    grass_pm = window.canvas.tileset_cache.get_tile_pixmap(grass_tile_id)
     chest_pm = window.canvas.tileset_cache.get_tile_pixmap(25)
     assert grass_pm is not None and chest_pm is not None
     grass_img = grass_pm.toImage()
     chest_img = chest_pm.toImage()
-    assert chest_img.pixelColor(2, 2).alpha() == 0
+    assert chest_img.pixelColor(6, 6).alpha() == 0
+    assert grass_img.pixelColor(6, 6).alpha() == 255
     assert chest_img.pixelColor(15, 18).alpha() == 255
 
     canvas_img = window.canvas.grab().toImage()
-    # Canto transparente do tile superior mostra exatamente a grama da camada inferior
-    assert canvas_img.pixelColor(2, 2) == grass_img.pixelColor(2, 2)
-    # Centro opaco do tile superior mostra o baú sobreposto
+    # Região transparente do tile superior mostra exatamente a grama da camada inferior
+    assert canvas_img.pixelColor(6, 6) == grass_img.pixelColor(6, 6)
+    # Centro opaco do tile superior mostra o objeto sobreposto
     assert canvas_img.pixelColor(15, 18) == chest_img.pixelColor(15, 18)
 
     minimap_img = window.minimap.grab().toImage()
@@ -272,7 +271,7 @@ def test_autotile_palette_integrated_paint_drag_rect_rgba_and_sync(
     sub = window.create_new_map(parent_id=window.active_map_id, nome="Submapa 32")
     assert sub["tamanho_tile"] == DEFAULT_TILE_SIZE
     assert window.canvas.tile_size == DEFAULT_TILE_SIZE
-    assert window.autotile_palette.is_fallback is False
+    assert window.tileset_palette.is_autotile_fallback is False
     assert window.minimap.map_data is window.canvas.map_data
 
     window.configure_map(
@@ -282,7 +281,7 @@ def test_autotile_palette_integrated_paint_drag_rect_rgba_and_sync(
         altura=7,
         autotile_path=str(tmp_path / "autotile_ausente.png"),
     )
-    assert window.autotile_palette.is_fallback is True
+    assert window.tileset_palette.is_autotile_fallback is True
     assert window.canvas.tileset_cache.autotile_cache.is_fallback is True
     assert window.minimap.map_data is window.canvas.map_data
     assert window.event_inspector.pos_x_spin.maximum() == 7
@@ -290,7 +289,7 @@ def test_autotile_palette_integrated_paint_drag_rect_rgba_and_sync(
 
     # Voltar ao mapa original restaura o autotile padrão sem fallback
     window.switch_active_map("auto_ui")
-    assert window.autotile_palette.is_fallback is False
+    assert window.tileset_palette.is_autotile_fallback is False
     assert window.canvas.tileset_cache.autotile_cache.is_fallback is False
     assert window.minimap.map_data is window.canvas.map_data
     assert window.layer_panel.layer_list.count() == 5

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from core.autotile import (
+    AUTOTILE_BLOCK_ROWS,
     AUTOTILE_ID_BASE,
     BIT_EAST,
     BIT_NORTH,
@@ -46,7 +47,10 @@ def test_vertical_autotile_addressing_unbounded() -> None:
             assert get_autotile_mask(tid) == mask
             col, row = get_autotile_cell_coords(k, mask)
             assert col == mask % 4
-            assert row == k * 4 + (mask // 4)
+            assert row == k * AUTOTILE_BLOCK_ROWS + (mask // 4)
+            l_col, l_row = get_autotile_cell_coords(k, mask, legacy_16=True)
+            assert l_col == mask % 4
+            assert l_row == k * 4 + (mask // 4)
 
     assert is_autotile_id(0) is False
     assert is_autotile_id(AUTOTILE_ID_BASE - 1) is False

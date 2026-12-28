@@ -19,6 +19,7 @@ from PySide6.QtWidgets import QScrollArea, QWidget
 from core.autotile import (
     AUTOTILE_BLOCK_ROWS,
     AUTOTILE_COLS,
+    LEGACY_AUTOTILE_BLOCK_ROWS,
     get_autotile_cell_coords,
     get_autotile_mask,
     get_terrain_index,
@@ -43,6 +44,7 @@ class QtAutotileCache:
         self.pixmap: QPixmap | None = None
         self.terrain_count: int = 0
         self.is_fallback: bool = True
+        self.is_legacy_16: bool = False
         self._tile_cache: dict[tuple[int, int], QPixmap] = {}
 
     def load(self, path: Path | str | None, tile_size: int | None = None) -> bool:
@@ -53,6 +55,7 @@ class QtAutotileCache:
         self.pixmap = None
         self.terrain_count = 0
         self.is_fallback = True
+        self.is_legacy_16 = False
 
         if path is None:
             return False
@@ -70,16 +73,20 @@ class QtAutotileCache:
 
         expected_width = AUTOTILE_COLS * self.tile_size
         block_height = AUTOTILE_BLOCK_ROWS * self.tile_size
-        if (
-            self.tile_size <= 0
-            or pixmap.width() != expected_width
-            or pixmap.height() < block_height
-            or pixmap.height() % block_height != 0
-        ):
+        legacy_block_height = LEGACY_AUTOTILE_BLOCK_ROWS * self.tile_size
+        if self.tile_size <= 0 or pixmap.width() != expected_width:
+            return False
+
+        if pixmap.height() >= block_height and pixmap.height() % block_height == 0:
+            self.terrain_count = pixmap.height() // block_height
+            self.is_legacy_16 = False
+        elif pixmap.height() >= legacy_block_height and pixmap.height() % legacy_block_height == 0:
+            self.terrain_count = pixmap.height() // legacy_block_height
+            self.is_legacy_16 = True
+        else:
             return False
 
         self.pixmap = pixmap
-        self.terrain_count = pixmap.height() // block_height
         self.is_fallback = False
         return True
 
@@ -99,7 +106,7 @@ class QtAutotileCache:
         if cached is not None:
             return cached
 
-        col, row = get_autotile_cell_coords(terrain_index, mask)
+        col, row = get_autotile_cell_coords(terrain_index, mask, legacy_16=self.is_legacy_16)
         ts = self.tile_size
         sliced = self.pixmap.copy(col * ts, row * ts, ts, ts)
         self._tile_cache[key] = sliced
@@ -176,7 +183,7 @@ class QtTilesetCache:
 
 
 class _TilesetGridWidget(QWidget):
-    """Widget interno que desenha a grade vertical de recortes do tileset."""
+    """Widget interno que desenha a grade vertical unificada (autotiles + tiles fixos)."""
 
     tile_selected = Signal(int)
 
@@ -196,6 +203,22 @@ class _TilesetGridWidget(QWidget):
         self._update_size()
 
     @property
+    def autotile_count(self) -> int:
+        return self.cache.autotile_cache.terrain_count
+
+    @property
+    def fixed_tile_count(self) -> int:
+        if self.cache.spec is not None:
+            return self.cache.spec.total_tiles
+        return self.fallback_tile_count
+
+    @property
+    def item_tile_ids(self) -> list[int]:
+        autotiles = [make_autotile_id(k, 0) for k in range(self.autotile_count)]
+        fixed = list(range(self.fixed_tile_count))
+        return autotiles + fixed
+
+    @property
     def source_cols(self) -> int:
         if self.cache.spec is not None:
             return self.cache.spec.cols
@@ -213,9 +236,7 @@ class _TilesetGridWidget(QWidget):
 
     @property
     def total_tiles(self) -> int:
-        if self.cache.spec is not None:
-            return self.cache.spec.total_tiles
-        return self.fallback_tile_count
+        return self.autotile_count + self.fixed_tile_count
 
     @property
     def rows(self) -> int:
@@ -238,6 +259,17 @@ class _TilesetGridWidget(QWidget):
         ts = self.cache.tile_size
         self.setFixedSize(self.display_cols * ts, max(1, self.rows) * ts)
 
+    def index_of_tile_id(self, tile_id: int) -> int | None:
+        """Retorna o índice linear na grade unificada para ``tile_id``, ou ``None``."""
+        if is_autotile_id(tile_id):
+            terrain_index = get_terrain_index(tile_id)
+            if terrain_index is not None and 0 <= terrain_index < self.autotile_count:
+                return terrain_index
+            return None
+        if 0 <= tile_id < self.fixed_tile_count:
+            return self.autotile_count + tile_id
+        return None
+
     def tile_id_at(self, x: float, y: float) -> int | None:
         ts = self.cache.tile_size
         if ts <= 0:
@@ -247,13 +279,23 @@ class _TilesetGridWidget(QWidget):
         row = int(y // ts)
         if col < 0 or col >= cols or row < 0 or row >= self.rows:
             return None
-        tile_id = row * cols + col
-        if 0 <= tile_id < self.total_tiles:
-            return tile_id
+        idx = row * cols + col
+        items = self.item_tile_ids
+        if 0 <= idx < len(items):
+            return items[idx]
         return None
 
     def select_tile(self, tile_id: int) -> None:
-        if 0 <= tile_id < self.total_tiles:
+        if is_autotile_id(tile_id):
+            terrain_index = get_terrain_index(tile_id)
+            if terrain_index is None or not (0 <= terrain_index < self.autotile_count):
+                return
+            normalized_id = make_autotile_id(terrain_index, 0)
+            self.selected_tile_id = normalized_id
+            self.tile_selected.emit(normalized_id)
+            self.update()
+            return
+        if 0 <= tile_id < self.fixed_tile_count:
             self.selected_tile_id = tile_id
             self.tile_selected.emit(tile_id)
             self.update()
@@ -272,9 +314,10 @@ class _TilesetGridWidget(QWidget):
         painter.fillRect(self.rect(), QColor(30, 34, 40))
 
         cols = self.cols
-        for tile_id in range(self.total_tiles):
-            col = tile_id % cols
-            row = tile_id // cols
+        items = self.item_tile_ids
+        for idx, tile_id in enumerate(items):
+            col = idx % cols
+            row = idx // cols
             px = col * ts
             py = row * ts
             tile_pm = self.cache.get_tile_pixmap(tile_id)
@@ -294,14 +337,16 @@ class _TilesetGridWidget(QWidget):
             painter.drawLine(0, r * ts, cols * ts, r * ts)
 
         # Destaque do tile selecionado
-        sel_col = self.selected_tile_id % cols
-        sel_row = self.selected_tile_id // cols
-        painter.setPen(QPen(QColor(255, 220, 60), 2))
-        painter.drawRect(sel_col * ts + 1, sel_row * ts + 1, ts - 2, ts - 2)
+        sel_idx = self.index_of_tile_id(self.selected_tile_id)
+        if sel_idx is not None:
+            sel_col = sel_idx % cols
+            sel_row = sel_idx // cols
+            painter.setPen(QPen(QColor(255, 220, 60), 2))
+            painter.drawRect(sel_col * ts + 1, sel_row * ts + 1, ts - 2, ts - 2)
 
 
 class TilesetPalette(QScrollArea):
-    """Área rolável vertical exibindo os tiles reais de um tileset PNG."""
+    """Paleta unificada vertical exibindo representantes de autotile e tiles fixos."""
 
     tile_selected = Signal(int)
 
@@ -309,6 +354,7 @@ class TilesetPalette(QScrollArea):
         self,
         tile_size: int = DEFAULT_TILE_SIZE,
         tileset_path: Path | str | None = None,
+        autotile_path: Path | str | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -324,11 +370,23 @@ class TilesetPalette(QScrollArea):
 
         if tileset_path is not None:
             self.load_tileset(tileset_path, tile_size=tile_size)
+        if autotile_path is not None:
+            self.load_autotile(autotile_path, tile_size=tile_size)
 
     @property
     def display_cols(self) -> int:
         """Retorna a quantidade atual de colunas exibidas na paleta."""
         return self.grid.display_cols
+
+    @property
+    def autotile_count(self) -> int:
+        """Retorna a quantidade de representantes de terreno de autotile no topo da paleta."""
+        return self.grid.autotile_count
+
+    @property
+    def fixed_tile_count(self) -> int:
+        """Retorna a quantidade de tiles fixos exibidos abaixo dos autotiles."""
+        return self.grid.fixed_tile_count
 
     def _sync_grid_columns(self) -> None:
         avail_w = self.viewport().width()
@@ -345,8 +403,13 @@ class TilesetPalette(QScrollArea):
 
     @property
     def is_fallback(self) -> bool:
-        """Indica se a paleta está operando em modo fallback seguro."""
+        """Indica se o tileset fixo da paleta está operando em modo fallback seguro."""
         return self.cache.is_fallback
+
+    @property
+    def is_autotile_fallback(self) -> bool:
+        """Indica se a folha de autotile da paleta está em modo fallback seguro."""
+        return self.cache.autotile_cache.is_fallback
 
     @property
     def selected_tile_id(self) -> int:
@@ -354,18 +417,32 @@ class TilesetPalette(QScrollArea):
         return self.grid.selected_tile_id
 
     def load_tileset(self, path: Path | str | None, tile_size: int | None = None) -> bool:
-        """Carrega (ou recarrega) o PNG na paleta com fallback seguro."""
+        """Carrega (ou recarrega) o PNG de tiles fixos na paleta com fallback seguro."""
+        was_autotile = is_autotile_id(self.grid.selected_tile_id)
         loaded = self.cache.load(path, tile_size=tile_size)
         self.grid._update_size()
         self._sync_grid_columns()
-        if self.grid.selected_tile_id >= self.grid.total_tiles:
-            self.grid.selected_tile_id = 0
-            self.tile_selected.emit(0)
+        if self.grid.index_of_tile_id(self.grid.selected_tile_id) is None:
+            fallback_id = make_autotile_id(0, 0) if (was_autotile and self.autotile_count > 0) else 0
+            self.grid.selected_tile_id = fallback_id
+            self.tile_selected.emit(fallback_id)
+        self.grid.update()
+        return loaded
+
+    def load_autotile(self, path: Path | str | None, tile_size: int | None = None) -> bool:
+        """Carrega (ou recarrega) a folha de autotile na seção superior da paleta."""
+        loaded = self.cache.load_autotile(path, tile_size=tile_size)
+        self.grid._update_size()
+        self._sync_grid_columns()
+        if self.grid.index_of_tile_id(self.grid.selected_tile_id) is None:
+            fallback_id = make_autotile_id(0, 0) if self.autotile_count > 0 else 0
+            self.grid.selected_tile_id = fallback_id
+            self.tile_selected.emit(fallback_id)
         self.grid.update()
         return loaded
 
     def select_tile(self, tile_id: int) -> None:
-        """Seleciona programaticamente um tile válido."""
+        """Seleciona programaticamente um tile válido (autotile ou fixo)."""
         self.grid.select_tile(tile_id)
 
 

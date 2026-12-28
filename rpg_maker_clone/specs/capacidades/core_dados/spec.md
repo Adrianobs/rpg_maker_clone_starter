@@ -112,7 +112,23 @@ O sistema MUST persistir a relação macro/micro região (mapas filhos dentro de
 - **THEN** o sistema levanta `ValueError` e mantém o mapa intacto
 
 ### Requirement: Endereçamento e bitmask de autotile isolado por terreno
-O sistema MUST separar estritamente os índices de autotile (`tile_id >= AUTOTILE_ID_BASE`) dos tiles comuns (`0 <= tile_id < AUTOTILE_ID_BASE`) e calcular o bitmask cardinal (`0..15`) considerando exclusivamente vizinhos pertencentes ao mesmo bloco vertical de terreno (`terrain_index`), sem conectar terrenos diferentes nem tiles comuns. Tiles comuns na faixa `0..31` MUST NOT acionar fallback para a faixa legada `TERRAIN_BASE_TILE_IDS` durante pintura em modo autotile.
+O sistema MUST separar estritamente os índices de autotile (`tile_id >= AUTOTILE_ID_BASE`) dos tiles comuns (`0 <= tile_id < AUTOTILE_ID_BASE`) e calcular o bitmask de **8 vizinhos** (4 ortogonais: N, E, S, W + 4 diagonais: NE, SE, SW, NW, onde cada bit diagonal só é ativado quando os dois vizinhos ortogonais adjacentes também pertencem ao mesmo terreno) considerando exclusivamente vizinhos pertencentes ao mesmo bloco vertical de terreno (`terrain_index`), sem conectar terrenos diferentes nem tiles comuns. Tiles comuns na faixa `0..31` MUST NOT acionar fallback para a faixa legada `TERRAIN_BASE_TILE_IDS` durante pintura em modo autotile. O mapeamento de variantes MUST suportar cantos internos/diagonais na folha vertical infinita de 4 colunas e oferecer fallback seguro para a máscara cardinal (`0..15`) quando uma folha PNG legada de 16 variantes for utilizada.
+
+#### Scenario: Canto interno detectado quando vizinho diagonal está ausente
+- **WHEN** um tile de autotile possui todos os vizinhos ortogonais do mesmo terreno, mas o vizinho diagonal `NE` é vazio ou de outro terreno
+- **THEN** `core/autotile.py` produz uma máscara/variante distinta da variante totalmente preenchida, representando o canto interno em `NE`
+
+#### Scenario: Vizinho diagonal ignorado sem os dois ortogonais adjacentes
+- **WHEN** um tile de autotile possui um vizinho do mesmo terreno apenas na diagonal `NE`, sem os dois ortogonais `N` e `E` do mesmo terreno
+- **THEN** o bit diagonal `NE` permanece `0` no cálculo do bitmask
+
+#### Scenario: Cálculo de bitmask não mistura terrenos diferentes
+- **WHEN** uma célula do terreno `grama` (`terrain_index = 0`) está adjacente (ortogonal ou diagonalmente) a uma célula do terreno `agua` (`terrain_index = 1`) ou a um tile comum
+- **THEN** os bits correspondentes a esses vizinhos permanecem `0` e apenas vizinhos do terreno `grama` ativam bits de conexão
+
+#### Scenario: Endereçamento em folha de autotile infinita na vertical com cantos internos
+- **WHEN** um tile pertence ao terreno `terrain_index = k` (para qualquer `k >= 0`) e variante `variant_index` mapeada pelo bitmask 8-vizinhos
+- **THEN** o recorte mapeia para `col = variant_index % 4` e `row = k * (AUTOTILE_STRIDE // 4) + (variant_index // 4)` sem limite máximo de blocos verticais
 
 #### Scenario: Tile comum 0..31 não cai na faixa legada de autotile
 - **WHEN** o modo de autotile está ativo e o `tile_id` selecionado está na faixa de tiles comuns (`0 <= tile_id < AUTOTILE_ID_BASE`, incluindo `0..31`)
@@ -125,3 +141,16 @@ O sistema MUST separar estritamente os índices de autotile (`tile_id >= AUTOTIL
 #### Scenario: Endereçamento em folha de autotile infinita na vertical
 - **WHEN** um tile pertence ao terreno `terrain_index = k` (para qualquer `k >= 0`) e variante `mask` em `0..15`
 - **THEN** o recorte mapeia para `col = mask % 4` e `row = k * 4 + (mask // 4)` sem limite máximo de blocos verticais
+
+### Requirement: Reorganização dos assets padrão 32x32 RGBA gerados
+O script gerador `scripts/generate_default_tileset.py` MUST gerar:
+- `assets/tilesets/autotile_padrao.png` em **32×32** PNG RGBA com transparência real contendo os terrenos e vegetações conectáveis (grama, água, areia, terra, estradas, paredes, telhados, árvores, arbustos, flores), totalizando ao menos 10 blocos verticais de terreno.
+- `assets/tilesets/tileset_padrao.png` em **32×32** PNG RGBA com transparência real contendo apenas objetos únicos/pontuais (portas, baús, janelas, móveis, chaminés, placas e decorações pontuais).
+
+#### Scenario: Folha de autotile gerada possui dimensões, modo RGBA e contagem de terrenos corretos
+- **WHEN** `generate_default_autotile()` é executado
+- **THEN** o PNG resultante possui largura igual a `AUTOTILE_COLS * 32`, altura múltipla de `AUTOTILE_BLOCK_ROWS * 32`, formato RGBA (color type 6) com transparência real e pelo menos 10 terrenos verticais
+
+#### Scenario: Tileset fixo gerado possui dimensões 32x32 e modo RGBA com transparência real
+- **WHEN** `generate_default_tileset()` é executado
+- **THEN** o PNG resultante possui largura e altura múltiplas de `32`, formato RGBA (color type 6) e pixels transparentes (`alpha == 0`) no fundo dos objetos únicos
