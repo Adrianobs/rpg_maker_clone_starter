@@ -144,3 +144,34 @@ Registro de próximas mudanças planejadas em formato flexível (intenção e es
 - **Novos autotiles estruturais:** Garantir na folha `autotile_padrao.png` (32×32) autotiles para pisos (grama, terra, pedra/estrada, água, areia, etc.), paredes, telhados, cercas, trilhos de trem e variações de cenário/vegetação.
 - **CLI configurável e alta variedade procedural:** Adicionar `argparse` (`--tiles`, `--autotiles`, `--seed`, `--output-dir`) suportando de volumes pequenos (ex.: `10`, `15`) até grandes (ex.: `400`), com geração procedural/paramétrica de alta variedade visual sem blocos idênticos repetidos.
 - **Testes unitários:** Expandir `tests/unit/test_tileset_generator.py` cobrindo CLI com múltiplos tamanhos, dimensões 32×32 RGBA, presença das categorias estruturais, ausência de borda totalmente transparente nos terrenos base e variedade de pixels/hashes.
+
+---
+
+## 19. 025-correcao-balde-autotile-em-lote (Concluído)
+- **Tipo / Capacidades:** `MODIFIED` em `core_dados` + `ferramentas_desenho` + `editor_interface`
+- **Flood fill (balde) em lote para autotiles:** Corrigir a ferramenta Balde (`apply_bucket`) para que, ao preencher uma área com autotile, primeiro preencha toda a região conectada na matriz lógica (sem tratar cada célula como um clique isolado) e **só depois** recalcule o bitmask de todas as células preenchidas e de seus vizinhos em uma única operação no histórico (`UndoRedoStack`).
+
+---
+
+## 20. 026-geometria-hexagonal-isometrica
+- **Tipo / Capacidades:** `MODIFIED` em `core_dados` + `ferramentas_desenho` + `runtime_navegacao` + `schemas/`
+- **Projeção hex map levemente isométrica:** Criar módulo puro de geometria hexagonal em `core/` (ex.: `core/hex_grid.py`) usando coordenadas *offset/axial* (`q, r`) com projeção **levemente isométrica** (eixo Y achatado, ex.: fator ~`0.65`–`0.75`), fornecendo funções puras de:
+  - conversão `grid_to_screen(q, r)` e `screen_to_grid(x, y)` (picking preciso de mouse);
+  - cálculo dos 6 vizinhos hexagonais (`get_neighbors(q, r)`) e distância;
+  - geração dos 6 vértices do polígono hexágono achatado para renderização e grade.
+- **Adaptação das ferramentas geométricas:** Adaptar `apply_bucket`, `apply_rectangle`/área, `apply_circle`, `apply_triangle` e `apply_polygon` para operar sobre vizinhança de 6 lados em grade hexagonal.
+- **Compatibilidade no schema:** Adicionar opção/metadado de tipo de grade (`"hex_iso"`) em `schemas/map.schema.json` mantendo compatibilidade retroativa com mapas existentes.
+
+---
+
+## 21. 027-autotile-hexagonal-e-assets
+- **Tipo / Capacidades:** `MODIFIED` em `core_dados` + `editor_interface` + `runtime_navegacao` + `assets/`
+- **Bitmask hexagonal de 6 vizinhos:** Evoluir `core/autotile.py` para suportar bitmask de **6 arestas** (uma por vizinho hexagonal), calculando bordas/transições em lote para pincel, borracha, formas e balde.
+- **Gerador de tiles/autotiles hexagonais isométricos:** Atualizar `scripts/generate_default_tileset.py` para gerar tiles hexagonais levemente isométricos (em PNG RGBA com transparência real, recorte hexagonal limpo e opcionalmente leve espessura/relevo na base) para terrenos (grama, água, areia, terra, estrada, pedra) e objetos fixos adaptados à perspectiva.
+
+---
+
+## 22. 028-canvas-editor-e-runtime-hex-iso
+- **Tipo / Capacidades:** `MODIFIED` em `editor_interface` + `runtime_navegacao`
+- **Renderização e picking hexagonal no Editor:** Adaptar `editor/map_canvas.py` e `editor/minimap.py` para desenhar a grade, os tiles, os overlays de colisão e eventos em formato **hexágono levemente isométrico**, respeitando ordem de profundidade (Y-sort / linha a linha) e usando `screen_to_grid` para clique, arraste, preview de formas e conta-gotas.
+- **Navegação e colisão no Runtime:** Adaptar `runtime/` (`renderer.py`, `collision.py`, `__main__.py`) para renderizar o mapa hexagonal levemente isométrico, posicionar/mover o jogador em coordenadas contínuas com câmera suave e validar colisão contra as células hexagonais.

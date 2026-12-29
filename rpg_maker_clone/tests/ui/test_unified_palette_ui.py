@@ -36,7 +36,7 @@ def test_unified_palette_shows_one_representative_per_terrain_followed_by_fixed_
     terrain_count = palette.autotile_count
     fixed_count = palette.fixed_tile_count
     assert terrain_count >= 10
-    assert fixed_count == 32
+    assert fixed_count == 104
     items = palette.grid.item_tile_ids
     assert len(items) == terrain_count + fixed_count
     assert items[:terrain_count] == [make_autotile_id(k, 0) for k in range(terrain_count)]

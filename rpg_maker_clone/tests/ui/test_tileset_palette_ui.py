@@ -32,7 +32,7 @@ def test_tileset_palette_carrega_png_e_seleciona_tile(qtbot) -> None:  # type: i
 
     assert palette.is_fallback is False
     assert palette.cache.spec is not None
-    assert palette.cache.spec.total_tiles == 32
+    assert palette.cache.spec.total_tiles == 104
 
     selected: list[int] = []
     palette.tile_selected.connect(selected.append)

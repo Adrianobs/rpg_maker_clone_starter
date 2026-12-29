@@ -251,7 +251,19 @@ def apply_bucket(
     tile_id: int,
     history: UndoRedoStack | None = None,
 ) -> list[CellChange]:
-    """Preenche região contígua (4 direções) com o mesmo valor inicial."""
+    """Preenche região contígua (4 direções) com o mesmo valor inicial.
+
+    Quando ``tile_id`` é um autotile (``tile_id >= AUTOTILE_ID_BASE``), identifica
+    toda a região conectada na matriz lógica, preenche em lote e só depois recalcula
+    os bitmasks 8-vizinhos das células preenchidas e de seus vizinhos afetados,
+    agrupando todas as alterações em uma única entrada no ``UndoRedoStack``.
+    """
+    from core.autotile import (
+        apply_autotile_batch,
+        get_terrain_index,
+        is_autotile_id,
+    )
+
     grid = _get_layer_grid(map_data, layer_index)
     height = len(grid)
     width = len(grid[0]) if height else 0
@@ -259,8 +271,19 @@ def apply_bucket(
         return []
 
     target_value = grid[start_y][start_x]
-    if target_value == tile_id:
+    filling_autotile = is_autotile_id(tile_id)
+    target_terrain = get_terrain_index(target_value) if filling_autotile else None
+
+    if filling_autotile:
+        if target_terrain is not None and target_terrain == get_terrain_index(tile_id):
+            return []
+    elif target_value == tile_id:
         return []
+
+    def _matches_target(value: int) -> bool:
+        if target_terrain is not None:
+            return get_terrain_index(value) == target_terrain
+        return value == target_value
 
     visited: set[Point] = {(start_x, start_y)}
     queue: deque[Point] = deque([(start_x, start_y)])
@@ -273,10 +296,19 @@ def apply_bucket(
             if (
                 (nx, ny) not in visited
                 and _in_bounds(width, height, nx, ny)
-                and grid[ny][nx] == target_value
+                and _matches_target(grid[ny][nx])
             ):
                 visited.add((nx, ny))
                 queue.append((nx, ny))
+
+    if filling_autotile:
+        return apply_autotile_batch(
+            map_data,
+            layer_index,
+            cells,
+            tile_id,
+            history=history,
+        )
 
     return _apply_cells(map_data, layer_index, cells, tile_id, history=history)
 
